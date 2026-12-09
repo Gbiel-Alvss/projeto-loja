@@ -1,0 +1,373 @@
+basePath: /
+definitions:
+  main.AtualizarStatusRequest:
+    properties:
+      status:
+        type: string
+    required:
+    - status
+    type: object
+  main.FaturamentoResponse:
+    properties:
+      total_faturado:
+        type: integer
+      total_pedidos:
+        type: integer
+    type: object
+  main.Item:
+    properties:
+      nome:
+        type: string
+      preco:
+        type: integer
+    required:
+    - nome
+    - preco
+    type: object
+  main.Pedido:
+    properties:
+      cliente:
+        type: string
+      external_id:
+        type: string
+      items:
+        items:
+          $ref: '#/definitions/main.Item'
+        type: array
+      pedido_id:
+        type: integer
+      status:
+        type: string
+    required:
+    - cliente
+    - items
+    type: object
+  main.PerguntaIARequest:
+    properties:
+      pergunta:
+        type: string
+      session_id:
+        type: string
+    required:
+    - pergunta
+    type: object
+  main.PlataformaItemPayload:
+    properties:
+      nome:
+        type: string
+      preco:
+        type: number
+    required:
+    - nome
+    - preco
+    type: object
+  main.PlataformaPedidoPayload:
+    properties:
+      cliente:
+        type: string
+      external_id:
+        type: string
+      items:
+        items:
+          $ref: '#/definitions/main.PlataformaItemPayload'
+        minItems: 1
+        type: array
+      pedido_id:
+        type: integer
+    required:
+    - cliente
+    - items
+    type: object
+  main.ReciboResposta:
+    properties:
+      frete:
+        type: integer
+      pedido_id:
+        type: integer
+      status:
+        type: string
+      total_final:
+        type: integer
+      total_items:
+        type: integer
+    type: object
+info:
+  contact: {}
+  description: API REST em Go (Gin + GORM + Postgres) para gestão de pedidos, faturamento,
+    RAG de políticas e agente de IA.
+  title: API da Loja & Agente IA
+  version: "1.0"
+paths:
+  /faturamento:
+    get:
+      description: Retorna quantidade de pedidos ativos e valor total faturado em
+        centavos.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.FaturamentoResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Consultar faturamento
+      tags:
+      - financeiro
+  /health:
+    get:
+      description: Verifica se o serviço HTTP está ativo.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Health check da API
+      tags:
+      - sistema
+  /ia/perguntar:
+    post:
+      consumes:
+      - application/json
+      description: 'Envia pergunta ao agente Gemini (suporta ?stream=true ou Accept:
+        text/event-stream para SSE em tempo real).'
+      parameters:
+      - description: Se true, responde em streaming SSE (text/event-stream)
+        in: query
+        name: stream
+        type: boolean
+      - description: Pergunta e session_id opcional
+        in: body
+        name: pergunta
+        required: true
+        schema:
+          $ref: '#/definitions/main.PerguntaIARequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            type: string
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "429":
+          description: Too Many Requests
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Perguntar ao agente de IA
+      tags:
+      - ia
+  /pedidos:
+    get:
+      description: Lista pedidos paginados/filtrados ou busca um pedido específico
+        via ?id=.
+      parameters:
+      - description: ID do pedido
+        in: query
+        name: id
+        type: integer
+      - description: Página (padrão 1)
+        in: query
+        name: page
+        type: integer
+      - description: Itens por página (padrão 20, máximo 100)
+        in: query
+        name: limit
+        type: integer
+      - description: Filtro por status (CONFIRMADO, EM_PREPARACAO, ENVIADO, ENTREGUE,
+          CANCELADO)
+        in: query
+        name: status
+        type: string
+      - description: Filtro parcial por nome do cliente
+        in: query
+        name: cliente
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/main.Pedido'
+            type: array
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Listar ou buscar pedidos
+      tags:
+      - pedidos
+    post:
+      consumes:
+      - application/json
+      description: Recebe o payload da plataforma (preços em reais), converte via
+        adapter para centavos e registra o pedido.
+      parameters:
+      - description: Assinatura HMAC-SHA256 em hexadecimal do corpo da requisição
+        in: header
+        name: X-Signature
+        required: true
+        type: string
+      - description: Dados do pedido no formato da plataforma
+        in: body
+        name: pedido
+        required: true
+        schema:
+          $ref: '#/definitions/main.PlataformaPedidoPayload'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/main.ReciboResposta'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Criar pedido
+      tags:
+      - pedidos
+  /pedidos/{id}:
+    delete:
+      description: Remove um pedido e seus itens vinculados.
+      parameters:
+      - description: ID do pedido
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Remover pedido
+      tags:
+      - pedidos
+    patch:
+      consumes:
+      - application/json
+      description: Atualiza o status de um pedido existente.
+      parameters:
+      - description: ID do pedido
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Novo status
+        in: body
+        name: status
+        required: true
+        schema:
+          $ref: '#/definitions/main.AtualizarStatusRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.Pedido'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Atualizar status do pedido
+      tags:
+      - pedidos
+securityDefinitions:
+  ApiKeyAuth:
+    in: header
+    name: X-API-Key
+    type: apiKey
+swagger: "2.0"

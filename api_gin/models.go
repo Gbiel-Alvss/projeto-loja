@@ -1,29 +1,44 @@
 package main
 
+import "time"
+
 type Item struct {
-	ID       uint    `json:"-" gorm:"primaryKey"`
-	PedidoID int64   `json:"-"`
-	Nome     string  `json:"nome" binding:"required"`
-	Preco    float64 `json:"preco" binding:"required"`
+	ID       uint   `json:"-" gorm:"primaryKey"`
+	PedidoID int64  `json:"-"`
+	Nome     string `json:"nome" binding:"required"`
+	Preco    int64  `json:"preco" binding:"required,gt=0"`
 }
 
 type Pedido struct {
-	ID      int64  `json:"pedido_id" gorm:"primaryKey"`
-	Cliente string `json:"cliente" binding:"required"`
-	Itens   []Item `json:"items" binding:"required,dive" gorm:"foreignKey:PedidoID"`
+	ID         int64   `json:"pedido_id" gorm:"primaryKey"`
+	ExternalID *string `json:"external_id,omitempty" gorm:"uniqueIndex;size:128"`
+	Cliente    string  `json:"cliente" binding:"required"`
+	Status     string  `json:"status" gorm:"default:CONFIRMADO"`
+	Itens      []Item  `json:"items" binding:"required,dive" gorm:"foreignKey:PedidoID"`
+}
+
+type AtualizarStatusRequest struct {
+	Status string `json:"status" binding:"required"`
+}
+
+type FiltroPedidos struct {
+	Page    int
+	Limit   int
+	Status  string
+	Cliente string
 }
 
 type ReciboResposta struct {
-	ID         int64   `json:"pedido_id"`
-	Status     string  `json:"status"`
-	TotalItems float64 `json:"total_items"`
-	Frete      float64 `json:"frete"`
-	TotalFinal float64 `json:"total_final"`
+	ID         int64  `json:"pedido_id"`
+	Status     string `json:"status"`
+	TotalItems int64  `json:"total_items"`
+	Frete      int64  `json:"frete"`
+	TotalFinal int64  `json:"total_final"`
 }
 
 type FaturamentoResponse struct {
-	TotalPedidos  int     `json:"total_pedidos"`
-	TotalFaturado float64 `json:"total_faturado"`
+	TotalPedidos  int   `json:"total_pedidos"`
+	TotalFaturado int64 `json:"total_faturado"`
 }
 
 type Message struct {
@@ -38,6 +53,7 @@ type ChatRequest struct {
 	Model    string    `json:"model"`
 	Messages []Message `json:"messages"`
 	Tools    []Tool    `json:"tools,omitempty"`
+	Stream   bool      `json:"stream,omitempty"`
 }
 
 type Choice struct {
@@ -49,7 +65,28 @@ type ChatResponde struct {
 }
 
 type PerguntaIARequest struct {
-	Pergunta string `json:"pergunta" binding:"required"`
+	Pergunta  string `json:"pergunta" binding:"required"`
+	SessionID string `json:"session_id,omitempty"`
+}
+
+type MensagemSessao struct {
+	ID        uint      `json:"-" gorm:"primaryKey"`
+	SessionID string    `json:"session_id" gorm:"index"`
+	Role      string    `json:"role"`
+	Content   string    `json:"content"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+type OutboxEvent struct {
+	ID          int64      `json:"id" gorm:"primaryKey"`
+	EventType   string     `json:"event_type" gorm:"size:100;not null"`
+	AggregateID int64      `json:"aggregate_id" gorm:"not null"`
+	Payload     string     `json:"payload" gorm:"type:text;not null"`
+	Status      string     `json:"status" gorm:"size:32;default:PENDING;index"`
+	Attempts    int        `json:"attempts" gorm:"default:0"`
+	LastError   string     `json:"last_error,omitempty" gorm:"type:text"`
+	CreatedAt   time.Time  `json:"created_at"`
+	ProcessedAt *time.Time `json:"processed_at,omitempty"`
 }
 
 type FunctionDefinition struct {
@@ -73,4 +110,36 @@ type ToolCall struct {
 	Type         string       `json:"type"`
 	Function     FunctionCall `json:"function"`
 	ExtraContent any          `json:"extra_content,omitempty"`
+}
+
+type ChunkPolitica struct {
+	ID          string    `json:"id" gorm:"primaryKey;size:64"`
+	ContentHash string    `json:"content_hash" gorm:"size:64;index"`
+	Texto       string    `json:"texto" gorm:"type:text"`
+	Source     string    `json:"source" gorm:"size:255"`
+	Secao      string    `json:"secao" gorm:"size:255"`
+	Categoria  string    `json:"categoria" gorm:"size:100"`
+	ChunkIndex int       `json:"chunk_index"`
+	UpdatedAt  string    `json:"updated_at" gorm:"size:64"`
+	Embedding  []float64 `json:"embedding" gorm:"serializer:json;type:text"`
+}
+
+type IndicePoliticas struct {
+	Version int             `json:"version"`
+	Model   string          `json:"model"`
+	Chunks  []ChunkPolitica `json:"chunks"`
+}
+
+type ResultadoPolitica struct {
+	Texto        string  `json:"texto"`
+	Source       string  `json:"source"`
+	Secao        string  `json:"secao,omitempty"`
+	Categoria    string  `json:"categoria"`
+	Similaridade float64 `json:"similaridade"`
+}
+
+type RespostaPoliticas struct {
+	Encontrado bool                `json:"encontrado"`
+	Mensagem   string              `json:"mensagem,omitempty"`
+	Trechos    []ResultadoPolitica `json:"trechos,omitempty"`
 }
