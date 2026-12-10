@@ -1,3 +1,4 @@
+import argparse
 from datetime import datetime, timezone
 import hashlib
 import os
@@ -8,6 +9,7 @@ CHUNK_OVERLAP = 60
 DEFAULT_SOURCE = "politicas.txt"
 DEFAULT_CATEGORY = "politicas_loja"
 DEFAULT_SECTION = "Geral"
+DEFAULT_TENANT_ID = "default"
 EXTENSOES_SUPORTADAS = (".txt", ".md", ".pdf")
 
 
@@ -158,6 +160,18 @@ def extrair_secoes_arquivo(caminho_arquivo):
     return [(DEFAULT_SECTION, conteudo_limpo)] if conteudo_limpo else []
 
 
+def normalizar_tenant_id(tenant_id):
+    valor = (tenant_id or "").strip() if isinstance(tenant_id, str) else ""
+    if not valor:
+        raise ValueError("tenant_id e obrigatorio")
+    return valor
+
+
+def calcular_content_hash(tenant_id, texto):
+    tenant = normalizar_tenant_id(tenant_id)
+    return hashlib.sha256(f"{tenant}:{texto}".encode("utf-8")).hexdigest()
+
+
 def gerar_chunks_com_metadados(
     texto,
     source=DEFAULT_SOURCE,
@@ -166,20 +180,23 @@ def gerar_chunks_com_metadados(
     chunk_size=CHUNK_SIZE,
     chunk_overlap=CHUNK_OVERLAP,
     indice_inicial=0,
+    tenant_id=DEFAULT_TENANT_ID,
 ):
-    """Gera chunks com ID deterministico e metadados obrigatorios para RAG."""
+    """Gera chunks com ID deterministico, tenant_id e metadados obrigatorios para RAG."""
+    tenant = normalizar_tenant_id(tenant_id)
     pedacos = fatiar_texto(texto, chunk_size=chunk_size, chunk_overlap=chunk_overlap)
     agora = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     resultado = []
 
     for offset, pedaco in enumerate(pedacos):
         idx = indice_inicial + offset
-        content_hash = hashlib.sha256(pedaco.encode("utf-8")).hexdigest()
-        chave = f"{source}:{secao}:{idx}:{pedaco}".encode("utf-8")
+        content_hash = calcular_content_hash(tenant, pedaco)
+        chave = f"{tenant}:{source}:{secao}:{idx}:{pedaco}".encode("utf-8")
         chunk_id = hashlib.sha256(chave).hexdigest()
         resultado.append(
             {
                 "id": chunk_id,
+                "tenant_id": tenant,
                 "content_hash": content_hash,
                 "texto": pedaco,
                 "source": source,
@@ -198,8 +215,10 @@ def gerar_chunks_de_arquivo(
     categoria=DEFAULT_CATEGORY,
     chunk_size=CHUNK_SIZE,
     chunk_overlap=CHUNK_OVERLAP,
+    tenant_id=DEFAULT_TENANT_ID,
 ):
-    """Processa um arquivo (.txt, .md, .pdf) preservando nome do arquivo e secao."""
+    """Processa um arquivo (.txt, .md, .pdf) preservando nome do arquivo, secao e tenant_id."""
+    tenant = normalizar_tenant_id(tenant_id)
     source = os.path.basename(caminho_arquivo)
     secoes = extrair_secoes_arquivo(caminho_arquivo)
     todos = []
@@ -214,6 +233,7 @@ def gerar_chunks_de_arquivo(
             chunk_size=chunk_size,
             chunk_overlap=chunk_overlap,
             indice_inicial=idx_global,
+            tenant_id=tenant,
         )
         todos.extend(lote)
         idx_global += len(lote)
@@ -222,7 +242,12 @@ def gerar_chunks_de_arquivo(
 
 
 if __name__ == "__main__":
-    resultado = gerar_chunks_de_arquivo(DEFAULT_SOURCE)
+    parser = argparse.ArgumentParser(description="Chunker semantico multi-tenant para RAG.")
+    parser.add_argument("--tenant-id", required=True, help="Identificador obrigatorio do tenant")
+    parser.add_argument("--fonte", default=DEFAULT_SOURCE, help="Caminho do arquivo fonte (.txt, .md, .pdf)")
+    args = parser.parse_args()
+
+    resultado = gerar_chunks_de_arquivo(args.fonte, tenant_id=args.tenant_id)
     for item in resultado:
-        print(f"--- Chunk {item['chunk_index'] + 1} [{item['source']} | {item['secao']}] ({item['id'][:8]}) ---")
+        print(f"--- Chunk {item['chunk_index'] + 1} [{item['tenant_id']} | {item['source']} | {item['secao']}] ({item['id'][:8]}) ---")
         print(item["texto"])

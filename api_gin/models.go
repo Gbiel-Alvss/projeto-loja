@@ -2,6 +2,13 @@ package main
 
 import "time"
 
+type Tenant struct {
+	ID        string    `json:"id" gorm:"primaryKey;size:64"`
+	Nome      string    `json:"nome" gorm:"size:120;not null"`
+	Ativo     bool      `json:"ativo" gorm:"not null;default:true"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
 type Item struct {
 	ID       uint   `json:"-" gorm:"primaryKey"`
 	PedidoID int64  `json:"-"`
@@ -11,7 +18,8 @@ type Item struct {
 
 type Pedido struct {
 	ID         int64   `json:"pedido_id" gorm:"primaryKey"`
-	ExternalID *string `json:"external_id,omitempty" gorm:"uniqueIndex;size:128"`
+	TenantID   string  `json:"-" gorm:"size:64;not null;default:default;index;uniqueIndex:idx_pedidos_tenant_external"`
+	ExternalID *string `json:"external_id,omitempty" gorm:"size:128;uniqueIndex:idx_pedidos_tenant_external"`
 	Cliente    string  `json:"cliente" binding:"required"`
 	Status     string  `json:"status" gorm:"default:CONFIRMADO"`
 	Itens      []Item  `json:"items" binding:"required,dive" gorm:"foreignKey:PedidoID"`
@@ -71,6 +79,7 @@ type PerguntaIARequest struct {
 
 type MensagemSessao struct {
 	ID        uint      `json:"-" gorm:"primaryKey"`
+	TenantID  string    `json:"-" gorm:"size:64;not null;default:default;index"`
 	SessionID string    `json:"session_id" gorm:"index"`
 	Role      string    `json:"role"`
 	Content   string    `json:"content"`
@@ -79,6 +88,7 @@ type MensagemSessao struct {
 
 type OutboxEvent struct {
 	ID          int64      `json:"id" gorm:"primaryKey"`
+	TenantID    string     `json:"-" gorm:"size:64;not null;default:default;index"`
 	EventType   string     `json:"event_type" gorm:"size:100;not null"`
 	AggregateID int64      `json:"aggregate_id" gorm:"not null"`
 	Payload     string     `json:"payload" gorm:"type:text;not null"`
@@ -114,14 +124,15 @@ type ToolCall struct {
 
 type ChunkPolitica struct {
 	ID          string    `json:"id" gorm:"primaryKey;size:64"`
+	TenantID    string    `json:"tenant_id,omitempty" gorm:"size:64;not null;default:default;index"`
 	ContentHash string    `json:"content_hash" gorm:"size:64;index"`
 	Texto       string    `json:"texto" gorm:"type:text"`
-	Source     string    `json:"source" gorm:"size:255"`
-	Secao      string    `json:"secao" gorm:"size:255"`
-	Categoria  string    `json:"categoria" gorm:"size:100"`
-	ChunkIndex int       `json:"chunk_index"`
-	UpdatedAt  string    `json:"updated_at" gorm:"size:64"`
-	Embedding  []float64 `json:"embedding" gorm:"serializer:json;type:text"`
+	Source      string    `json:"source" gorm:"size:255"`
+	Secao       string    `json:"secao" gorm:"size:255"`
+	Categoria   string    `json:"categoria" gorm:"size:100"`
+	ChunkIndex  int       `json:"chunk_index"`
+	UpdatedAt   string    `json:"updated_at" gorm:"size:64"`
+	Embedding   []float64 `json:"embedding" gorm:"serializer:json;type:text"`
 }
 
 type IndicePoliticas struct {
@@ -146,6 +157,7 @@ type RespostaPoliticas struct {
 
 type EventoBusca struct {
 	ID                    int64     `json:"id" gorm:"primaryKey"`
+	TenantID              string    `json:"-" gorm:"size:64;not null;default:default;index"`
 	Termo                 string    `json:"termo" gorm:"size:100;not null;index"`
 	ResultadosEncontrados int       `json:"resultados_encontrados" gorm:"not null;default:0"`
 	Categoria             string    `json:"categoria,omitempty" gorm:"size:100"`

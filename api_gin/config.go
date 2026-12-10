@@ -11,45 +11,100 @@ import (
 const (
 	rateLimitIAPadrao      = 10
 	rateLimitEventosPadrao = 60
+	defaultTenantPublicKey = "public-default-key"
+	defaultCORSOrigin      = "http://localhost:5173"
 )
 
 type Config struct {
 	Port                   string
 	GeminiAPIKey           string
 	APIAuthKey             string
-	APIKeyRoles            map[string]string
+	APIIdentities          map[string]AuthIdentity
+	TenantPublicKeys       map[string]string
+	CORSAllowedOrigins     []string
 	WebhookSecret          string
 	DatabaseURL            string
 	RateLimitIAPerMin      int
 	RateLimitEventosPerMin int
 }
 
-func construirMapaRoles(adminKey string) map[string]string {
-	roles := map[string]string{}
+func construirCORSAllowedOrigins() []string {
+	raw := strings.TrimSpace(os.Getenv("CORS_ALLOWED_ORIGINS"))
+	if raw == "" {
+		return []string{defaultCORSOrigin}
+	}
+	var origins []string
+	for _, item := range strings.Split(raw, ",") {
+		o := strings.TrimSpace(item)
+		if o != "" && o != "*" {
+			origins = append(origins, o)
+		}
+	}
+	if len(origins) == 0 {
+		return []string{defaultCORSOrigin}
+	}
+	return origins
+}
+
+func construirMapaIdentidades(adminKey string) map[string]AuthIdentity {
+	identities := map[string]AuthIdentity{}
 	if k := strings.TrimSpace(adminKey); k != "" {
-		roles[k] = "admin"
+		identities[k] = AuthIdentity{TenantID: defaultTenantID, Role: "admin"}
 	}
 	if k := strings.TrimSpace(os.Getenv("API_KEY_MARKETING")); k != "" {
-		roles[k] = "marketing"
+		identities[k] = AuthIdentity{TenantID: defaultTenantID, Role: "marketing"}
 	}
 	if k := strings.TrimSpace(os.Getenv("API_KEY_FINANCEIRO")); k != "" {
-		roles[k] = "financeiro"
+		identities[k] = AuthIdentity{TenantID: defaultTenantID, Role: "financeiro"}
 	}
-	// Formato opcional: "chave1:marketing,chave2:financeiro"
+	// Formatos suportados em API_AUTH_KEYS:
+	//   - "chave:role" (usa tenant default)
+	//   - "chave:tenant_id:role"
 	if raw := strings.TrimSpace(os.Getenv("API_AUTH_KEYS")); raw != "" {
+		for _, par := range strings.Split(raw, ",") {
+			partes := strings.Split(strings.TrimSpace(par), ":")
+			if len(partes) == 2 {
+				chave := strings.TrimSpace(partes[0])
+				role := strings.ToLower(strings.TrimSpace(partes[1]))
+				if chave != "" && role != "" {
+					identities[chave] = AuthIdentity{TenantID: defaultTenantID, Role: role}
+				}
+			} else if len(partes) == 3 {
+				chave := strings.TrimSpace(partes[0])
+				tenantID := strings.TrimSpace(partes[1])
+				role := strings.ToLower(strings.TrimSpace(partes[2]))
+				if chave != "" && tenantID != "" && role != "" {
+					identities[chave] = AuthIdentity{TenantID: tenantID, Role: role}
+				}
+			}
+		}
+	}
+	return identities
+}
+
+func construirMapaTenantPublicKeys() map[string]string {
+	publicKeys := map[string]string{}
+	if k := strings.TrimSpace(os.Getenv("TENANT_PUBLIC_KEY")); k != "" {
+		publicKeys[k] = defaultTenantID
+	}
+	// Formato: "chave_publica_1:tenant_a,chave_publica_2:tenant_b"
+	if raw := strings.TrimSpace(os.Getenv("TENANT_PUBLIC_KEYS")); raw != "" {
 		for _, par := range strings.Split(raw, ",") {
 			partes := strings.SplitN(strings.TrimSpace(par), ":", 2)
 			if len(partes) != 2 {
 				continue
 			}
 			chave := strings.TrimSpace(partes[0])
-			role := strings.ToLower(strings.TrimSpace(partes[1]))
-			if chave != "" && role != "" {
-				roles[chave] = role
+			tenantID := strings.TrimSpace(partes[1])
+			if chave != "" && tenantID != "" {
+				publicKeys[chave] = tenantID
 			}
 		}
 	}
-	return roles
+	if len(publicKeys) == 0 {
+		publicKeys[defaultTenantPublicKey] = defaultTenantID
+	}
+	return publicKeys
 }
 
 func CarregarConfig() Config {
@@ -102,7 +157,9 @@ func CarregarConfig() Config {
 		Port:                   porta,
 		GeminiAPIKey:           apiKey,
 		APIAuthKey:             authKey,
-		APIKeyRoles:            construirMapaRoles(authKey),
+		APIIdentities:          construirMapaIdentidades(authKey),
+		TenantPublicKeys:       construirMapaTenantPublicKeys(),
+		CORSAllowedOrigins:     construirCORSAllowedOrigins(),
 		WebhookSecret:          webhookSecret,
 		DatabaseURL:            databaseURL,
 		RateLimitIAPerMin:      rateLimit,

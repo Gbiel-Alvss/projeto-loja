@@ -32,6 +32,7 @@ func TestHandlers_EventosBusca_AceitoValidacaoERateLimit(t *testing.T) {
 	})
 	reqInv := httptest.NewRequest(http.MethodPost, "/eventos/busca", bytes.NewReader(bodyInvalido))
 	reqInv.Header.Set("Content-Type", "application/json")
+	reqInv.Header.Set("X-Tenant-Key", defaultTenantPublicKey)
 	reqInv.RemoteAddr = "10.0.0.10:1234"
 	wInv := httptest.NewRecorder()
 	router.ServeHTTP(wInv, reqInv)
@@ -43,6 +44,7 @@ func TestHandlers_EventosBusca_AceitoValidacaoERateLimit(t *testing.T) {
 	bodyValido := `{"termo":"  Fone Bluetooth  ","resultados_encontrados":0,"categoria":"audio"}`
 	reqOk := httptest.NewRequest(http.MethodPost, "/eventos/busca", strings.NewReader(bodyValido))
 	reqOk.Header.Set("Content-Type", "application/json")
+	reqOk.Header.Set("X-Tenant-Key", defaultTenantPublicKey)
 	reqOk.RemoteAddr = "10.0.0.10:1234"
 	wOk := httptest.NewRecorder()
 	router.ServeHTTP(wOk, reqOk)
@@ -53,6 +55,7 @@ func TestHandlers_EventosBusca_AceitoValidacaoERateLimit(t *testing.T) {
 	// 3. Terceira requisição do mesmo IP (limite=2) -> 429 Too Many Requests
 	reqLimit := httptest.NewRequest(http.MethodPost, "/eventos/busca", strings.NewReader(bodyValido))
 	reqLimit.Header.Set("Content-Type", "application/json")
+	reqLimit.Header.Set("X-Tenant-Key", defaultTenantPublicKey)
 	reqLimit.RemoteAddr = "10.0.0.10:1234"
 	wLimit := httptest.NewRecorder()
 	router.ServeHTTP(wLimit, reqLimit)
@@ -62,7 +65,7 @@ func TestHandlers_EventosBusca_AceitoValidacaoERateLimit(t *testing.T) {
 
 	// Drena fila e verifica persistência no banco
 	worker.Encerrar()
-	tendencias, err := env.repo.BuscarTendencias(reqOk.Context(), 7, 10, true)
+	tendencias, err := env.repo.BuscarTendencias(contextoComTenantID(reqOk.Context(), defaultTenantID), 7, 10, true)
 	if err != nil {
 		t.Fatalf("erro ao consultar tendências: %v", err)
 	}
@@ -76,7 +79,7 @@ func TestHandlers_AnalyticsTendencias_RBACEQueryParams(t *testing.T) {
 
 	// Popula dados diretamente no repositório
 	agora := time.Now()
-	if err := env.repo.SalvarEventos(t.Context(), []EventoBusca{
+	if err := env.repo.SalvarEventos(contextoComTenantID(t.Context(), defaultTenantID), []EventoBusca{
 		{Termo: "notebook gamer", ResultadosEncontrados: 12, CreatedAt: agora.Add(-1 * time.Hour)},
 		{Termo: "notebook gamer", ResultadosEncontrados: 8, CreatedAt: agora.Add(-2 * time.Hour)},
 		{Termo: "ssd 4tb", ResultadosEncontrados: 0, CreatedAt: agora.Add(-30 * time.Minute)},

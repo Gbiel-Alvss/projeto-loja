@@ -21,7 +21,11 @@ func construirServidorMCP(service *LojaService, gerarEmbedding func(context.Cont
 		mcp.WithDescription("Consulta os pedidos ativos e retorna o faturamento total em centavos (inteiro, ex: 36500 = R$ 365,00) e a quantidade de pedidos da loja. Não requer parâmetros."),
 	)
 	s.AddTool(ferramentaFaturamento, func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		slog.Info("executando tool MCP", "tool", "obter_faturamento")
+		tenantID, err := exigirTenantID(ctx)
+		if err != nil {
+			return mcp.NewToolResultText(erroToolJSON("tenant_id obrigatório no contexto")), nil
+		}
+		slog.Info("executando tool MCP", "tool", "obter_faturamento", "tenant_id", tenantID)
 		relatorio := service.ObterFaturamento(ctx)
 		bytesJSON, err := json.Marshal(relatorio)
 		if err != nil {
@@ -35,7 +39,11 @@ func construirServidorMCP(service *LojaService, gerarEmbedding func(context.Cont
 		mcp.WithDescription("Lista todos os pedidos da loja com pedido_id, cliente, status e items. Útil para localizar pedidos pelo nome do cliente. Não requer parâmetros."),
 	)
 	s.AddTool(ferramentaListarPedidos, func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		slog.Info("executando tool MCP", "tool", "listar_pedidos")
+		tenantID, err := exigirTenantID(ctx)
+		if err != nil {
+			return mcp.NewToolResultText(erroToolJSON("tenant_id obrigatório no contexto")), nil
+		}
+		slog.Info("executando tool MCP", "tool", "listar_pedidos", "tenant_id", tenantID)
 		pedidos := service.ListarPedidos(ctx)
 		bytesJSON, err := json.Marshal(pedidos)
 		if err != nil {
@@ -53,7 +61,11 @@ func construirServidorMCP(service *LojaService, gerarEmbedding func(context.Cont
 		),
 	)
 	s.AddTool(ferramentaBuscarPedido, func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		slog.Info("executando tool MCP", "tool", "buscar_pedido_por_id")
+		tenantID, err := exigirTenantID(ctx)
+		if err != nil {
+			return mcp.NewToolResultText(erroToolJSON("tenant_id obrigatório no contexto")), nil
+		}
+		slog.Info("executando tool MCP", "tool", "buscar_pedido_por_id", "tenant_id", tenantID)
 		id, err := request.RequireInt("pedido_id")
 		if err != nil || id <= 0 {
 			return mcp.NewToolResultText(erroToolJSON("parâmetro 'pedido_id' inválido; informe um inteiro positivo")), nil
@@ -80,7 +92,11 @@ func construirServidorMCP(service *LojaService, gerarEmbedding func(context.Cont
 		),
 	)
 	s.AddTool(ferramentaPoliticas, func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		slog.Info("executando tool MCP", "tool", "consultar_politicas")
+		tenantID, err := exigirTenantID(ctx)
+		if err != nil {
+			return mcp.NewToolResultText(erroToolJSON("tenant_id obrigatório no contexto")), nil
+		}
+		slog.Info("executando tool MCP", "tool", "consultar_politicas", "tenant_id", tenantID)
 		pergunta, err := request.RequireString("pergunta")
 		if err != nil || strings.TrimSpace(pergunta) == "" {
 			return mcp.NewToolResultText(erroToolJSON("parâmetro 'pergunta' é obrigatório")), nil
@@ -102,7 +118,11 @@ func construirServidorMCP(service *LojaService, gerarEmbedding func(context.Cont
 		),
 	)
 	s.AddTool(ferramentaTendenciasBusca, func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		slog.Info("executando tool MCP", "tool", "obter_tendencias_busca")
+		tenantID, err := exigirTenantID(ctx)
+		if err != nil {
+			return mcp.NewToolResultText(erroToolJSON("tenant_id obrigatório no contexto")), nil
+		}
+		slog.Info("executando tool MCP", "tool", "obter_tendencias_busca", "tenant_id", tenantID)
 		args := TendenciasArgs{
 			Dias:         request.GetInt("dias", 7),
 			Limite:       request.GetInt("limite", 10),
@@ -114,9 +134,31 @@ func construirServidorMCP(service *LojaService, gerarEmbedding func(context.Cont
 	return s
 }
 
-func IniciarServidorMCP(service *LojaService) *server.SSEServer {
+func extrairTenantDoRequestMCP(ctx context.Context, r *http.Request, identities map[string]AuthIdentity) context.Context {
+	if r == nil {
+		return ctx
+	}
+	providedKey := strings.TrimSpace(r.Header.Get("X-API-Key"))
+	if providedKey == "" {
+		authHeader := r.Header.Get("Authorization")
+		if strings.HasPrefix(strings.ToLower(authHeader), "bearer ") {
+			providedKey = strings.TrimSpace(authHeader[len("Bearer "):])
+		}
+	}
+	if providedKey == "" {
+		return ctx
+	}
+	if id, ok := resolverIdentidadeAPIKey(providedKey, identities); ok {
+		return contextoComTenantID(ctx, id.TenantID)
+	}
+	return ctx
+}
+
+func IniciarServidorMCP(service *LojaService, identities map[string]AuthIdentity) *server.SSEServer {
 	s := construirServidorMCP(service, GerarEmbedding)
-	sse := server.NewSSEServer(s)
+	sse := server.NewSSEServer(s, server.WithSSEContextFunc(func(ctx context.Context, r *http.Request) context.Context {
+		return extrairTenantDoRequestMCP(ctx, r, identities)
+	}))
 
 	go func() {
 		slog.Info("servidor MCP SSE/HTTP iniciado", "port", ":8081")

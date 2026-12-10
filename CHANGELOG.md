@@ -5,6 +5,23 @@ Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 ## [Unreleased] - 2026-12-10
 
 ### Adicionado
+- **Isolamento Multi-Tenant — Spec 003 (`api_gin/`, `etl_rag/`):**
+  - Entidade `Tenant` (`models.go`), utilitários de contexto (`tenant.go`: `AuthIdentity`, `ErrTenantObrigatorio`, `exigirTenantID`) e migration `0006_multi_tenancy` (`up`/`down`) criando tabela `tenants` (com tenant `'default'`), coluna `tenant_id` em `pedidos`, `evento_buscas`, `chunk_politicas`, `mensagem_sessaos` e `outbox_events`, além de índices compostos com `tenant_id` primeiro.
+  - Defesa em profundidade no `repository.go` exigindo `exigirTenantID(ctx)` antes de qualquer SQL e filtrando explicitamente por `tenant_id` (incluindo `(tenant_id, session_id)` em `mensagem_sessaos`).
+  - Extração segura de `tenant_id` no `authRBACMiddleware` (`API_AUTH_KEYS` no formato `chave:tenant_id:role`) e `tenantKeyMiddleware` (`X-Tenant-Key` em `POST /eventos/busca`), isolamento no `faturamentoCache`, `SemanticCache`, `RateLimiter` (`tenant_id + IP`), `BuscaWorker` e servidor MCP (`server.WithSSEContextFunc`).
+  - Suporte a `--tenant-id` obrigatório e idempotência por `SHA-256(tenant_id:texto)` em `etl_rag/chunker.py` e `etl_rag/buscador.py`.
+  - Suíte `multi_tenant_test.go` e teste multi-tenant em `etl_rag/test_rag.py` cobrindo isolamento cross-tenant (`404`, cache, sessões, rate limit, worker e MCP).
+- **Streaming SSE Dedicado, CORS & Identidade — Spec 004 Parte 1 (`api_gin/`):**
+  - Endpoint `POST /ia/perguntar/stream` com eventos tipados (`status`, `delta`, `done`, `error`), headers `Content-Type: text/event-stream`, `Cache-Control: no-cache`, `Connection: keep-alive` e `X-Accel-Buffering: no`, `SemanticCache` isolado por tenant e cancelamento limpo via `c.Request.Context().Done()`.
+  - Endpoint `GET /auth/me` retornando `tenant_id` e `role` da API Key autenticada.
+  - Middleware `corsMiddleware` configurável por `CORS_ALLOWED_ORIGINS` (sem `*` em produção).
+  - Suíte `sse_stream_test.go` validada com `go test -race -count=1 ./...`.
+- **Painel Web Operacional — Spec 004 Parte 2 (`web/`):**
+  - Aplicação React + Vite + TypeScript + Tailwind CSS com barra de sessão/tenant (`sessionStorage`, zero segredos no bundle), indicador `GET /health`, badges de identidade (`GET /auth/me`), abas de Pedidos (CRUD + paginação + teste `404` cross-tenant), Financeiro & Tendências (tratamento RBAC `403`), Simulador de Busca Pública (`POST /eventos/busca`) e Chat IA em tempo real via `fetch + ReadableStream` com botão **Parar** (`AbortController`).
+- **Deploy com HTTPS & CI — Spec 004 Parte 3 (`docs/`, `web/`, `.github/workflows/ci.yml`):**
+  - `web/Dockerfile` (multi-stage Node 22 → Nginx), `web/nginx.conf` (fallback SPA) e `web/.dockerignore`.
+  - Guia completo de deploy em produção com HTTPS em `docs/deploy.md`.
+  - Job `web-frontend` (`npm ci` + `npm run build`) adicionado ao `.github/workflows/ci.yml`.
 - **Analytics de Buscas — Modelagem, Migration e Repository (`api_gin/`):**
   - Structs `EventoBusca`, `EventoBuscaRequest` (`binding:"required,max=100"`) e `TendenciaResultado` em `models.go`.
   - Migration SQL `0005_evento_buscas` (`up`/`down`) criando a tabela `evento_buscas` com índices em `termo` e `created_at`.

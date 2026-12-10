@@ -1,46 +1,48 @@
-# AGENTS.md
-
-Instruções obrigatórias para agentes de IA que alteram este repositório (`projeto_loja`).
+# AGENTS.md — Guia de Engenharia do `projeto_loja`
 
 ## Visão Geral
+Plataforma multi-tenant de gestão de pedidos, analytics de busca e assistente de IA (Tool Calling + RAG híbrido + MCP) composta por:
+- `api_gin/`: API REST e servidor MCP em Go (Gin, GORM, PostgreSQL/pgvector, Swagger).
+- `etl_rag/`: Pipeline ETL e busca híbrida (vetorial + FTS) em Python 3.12+.
+- `specs/`: Especificações técnicas das features (`002-tendencias-busca.md`, `003-multi-tenancy.md`).
+- `.github/workflows/ci.yml`: Pipeline de CI (`go vet`, `go build`, `go test -race`, `py_compile`).
 
-- `api_gin/`: API REST em Go (`Gin` + `GORM` + `PostgreSQL/pgvector`), worker assíncrono de busca (`BuscaWorker`), RBAC (`admin`, `marketing`, `financeiro`), integração LLM com Tool Calling, servidor MCP (SSE/HTTP) e documentação Swagger (`api_gin/docs/`).
-- `etl_rag/`: Pipeline ETL em Python 3 para extração de PDF/Markdown/TXT, chunking semântico, deduplicação por `SHA-256` e embeddings (`gemini-embedding-001`) no `pgvector`.
-- `specs/`: Especificações técnicas de funcionalidades. Leia a spec correspondente antes de implementar novas features.
+## Estrutura de Arquivos
+### `api_gin/`
+- `main.go`: Bootstrap, injeção de dependências, rotas HTTP (`:8080`), servidor MCP (`:8081`) e graceful shutdown (drena `BuscaWorker` antes de fechar o banco).
+- `config.go`: Carregamento de variáveis de ambiente (`API_AUTH_KEYS` no formato `chave:tenant_id:role`, `TENANT_PUBLIC_KEY` / `TENANT_PUBLIC_KEYS`, `GEMINI_API_KEY`, `DATABASE_URL`).
+- `tenant.go`: `AuthIdentity`, `defaultTenantID`, `ErrTenantObrigatorio`, `contextoComTenantID`, `tenantIDDoContexto` e `exigirTenantID`.
+- `models.go`: Structs de domínio e HTTP (`Tenant`, `Pedido`, `EventoBusca`, `EventoBuscaRequest`, `TendenciaResultado`), com `TenantID` marcado como `json:"-"` nas structs de entrada/saída HTTP e valores monetários em `int64` (centavos).
+- `repository.go`: Persistência GORM/SQL com `exigirTenantID(ctx)` obrigatório antes de qualquer SQL e filtro explícito por `tenant_id` em pedidos, outbox, sessões, RAG/FTS e tendências.
+- `service.go`: Regras de negócio e `faturamentoCache` isolado por `tenant_id` (`map[string]FaturamentoResponse`).
+- `handlers.go`: Handlers Gin, `authRBACMiddleware`, `tenantKeyMiddleware` (validação em tempo constante de `X-Tenant-Key`) e `rateLimitMiddleware` (isolado por `tenant_id + IP`).
+- `busca_worker.go`: Worker assíncrono em canal com buffer; descarta eventos sem `TenantID` com `slog.Warn` e preserva `TenantID` no flush em lote.
+- `ai_client.go`: Cliente OpenAI-compatible para `gemini-3.8-flash`, preservando `extra_content` (`thought_signature`) em chamadas multi-turno.
+- `agent.go`: Orquestração do agente IA, `SemanticCache` indexado por `TenantID + SessionID + embedding` (`LimparTenant`) e tools lendo `tenant_id` apenas do `context.Context`.
+- `mcp_server.go`: Servidor MCP SSE/HTTP (`:8081`) usando `server.WithSSEContextFunc` para extrair `tenant_id` da API Key HTTP.
+- `migrations/`: Migrations SQL (`0001_initial_schema` até `0006_multi_tenancy`, criando tabela `tenants` com tenant `'default'`, `tenant_id` nas tabelas de negócio e índices compostos com `tenant_id` primeiro).
+- `docs/`: Documentação Swagger/OpenAPI gerada (`docs.go`, `swagger.json`, `swagger.yaml`).
+- `*_test.go`: Suíte unitária e de integração em SQLite `:memory:`, incluindo `multi_tenant_test.go`, `busca_worker_test.go`, `busca_repository_test.go`, `busca_handlers_test.go` e `agent_test.go`.
 
-## Regras Críticas de Arquitetura (Não Quebrar)
+### `etl_rag/`
+- `chunker.py`: Extração de PDF/MD/TXT, chunking com overlap, `--tenant-id` obrigatório e idempotência via `SHA-256(tenant_id:texto)`.
+- `buscador.py`: Busca híbrida (`pgvector` com `gemini-embedding-001` de 3072 dimensões + FTS) filtrada estritamente por `--tenant-id`.
+- `testes_vetor.py` e `avaliar_rag.py`: Scripts auxiliares de verificação e avaliação do RAG.
+- `test_rag.py`: Testes unitários em `unittest` incluindo isolamento multi-tenant.
 
-1. **Injeção de Dependência:** Não introduza variáveis globais para banco, cache, worker ou serviços. Instancie via structs/interfaces e injete no `main.go`.
-2. **Separação de Camadas:**
-   - `handlers`: Apenas HTTP (`Gin`), bind/validação (`binding`), propagação de `c.Request.Context()`, RBAC e anotações Swagger.
-   - `service`: Regras de negócio puras em Go (valores monetários em `int64` centavos). **Nunca** importe `net/http`, `gin` ou `encoding/json` nesta camada.
-   - `repository`: Único acesso ao `*gorm.DB` (PostgreSQL/`pgvector`), usando `db.WithContext(ctx)`, paginação (`Limit`/`Offset`) e `Scan` para projeções analíticas (`TendenciaResultado`).
-   - `ai_client`: Apenas transporte HTTP para a LLM com `http.NewRequestWithContext`, timeout, `defer resp.Body.Close()` e retry com backoff.
-   - `agent` & `mcp_server`: Loop de Tool Calling com limite de iterações; toda tool com parâmetros (ex.: `obter_tendencias_busca`) deve fazer `json.Unmarshal` de `Arguments` com validação e defaults seguros.
-3. **Ordem do Graceful Shutdown (`main.go`):**
-   - **Nunca** inverta a ordem de desligamento: primeiro pare o servidor HTTP, depois chame `Encerrar()` no `BuscaWorker` (drenando toda a fila em buffer para o banco), e **somente por último** feche a conexão com o PostgreSQL.
-4. **Comportamento do `BuscaWorker`:**
-   - O enfileiramento em `POST /eventos/busca` **nunca pode bloquear** a requisição HTTP: mantenha `select` com `default` descartando sob pico com `slog.Warn`.
-   - Normalize `Termo` (`TrimSpace` + `ToLower`) e descarte termos vazios ou envios pós-shutdown com segurança (sem panic em canal fechado).
-5. **RBAC e Contratos de Rota:**
-   - Preserve o isolamento de papéis: `/faturamento` aceita apenas `financeiro` e `admin`; `/analytics/tendencias` aceita apenas `marketing` e `admin`; rotas sem token válido retornam `401`, papel sem permissão retorna `403`.
-   - `POST /eventos/busca` deve responder `202 Accepted` (com `max=100` em `termo` e `RateLimiter` ativo).
-6. **Migrations e Swagger:**
-   - Nunca altere migrations já aplicadas sem compatibilidade (`ADD COLUMN IF NOT EXISTS` / `CREATE TABLE IF NOT EXISTS`). Novas alterações de schema exigem nova migration sequencial (`0006_...`).
-   - Ao alterar rotas, parâmetros ou DTOs nos handlers, regenere os arquivos do Swagger em `api_gin/docs/`.
+## Convenções de Desenvolvimento
+- Sempre propague `context.Context` até o `repository.go`.
+- Nunca retorne erro de banco diretamente para o LLM — retorne JSON estruturado (`{"erro": "..."}`).
+- Após alterar handlers ou DTOs HTTP em `api_gin/`, regenere o Swagger (`swag init`).
+- Antes de concluir qualquer alteração, execute e valide todos os checks abaixo.
 
-## Validação Obrigatória Após Qualquer Edição
-
-Nenhum agente pode dar uma tarefa como concluída sem executar e passar sem erros em:
-
-```powershell
-# Na pasta api_gin/
+## Comandos de Validação
+```bash
+# Go (dentro de api_gin/)
 go vet ./...
 go build ./...
-go test -v -race -count=1 ./...
+go test -race -count=1 ./...
 
-# Na pasta etl_rag/
-py -m py_compile *.py
-Nunca remova nem quebre testes existentes em busca_worker_test.go, busca_repository_test.go, busca_handlers_test.go e agent_test.go.
-
-Testes unitários/handlers não devem depender de container externo nem alterar o banco de desenvolvimento (use SQLite :memory: ou mocks).
+# Python (dentro de etl_rag/)
+python -m py_compile chunker.py buscador.py testes_vetor.py avaliar_rag.py test_rag.py
+python -m unittest test_rag.py -v

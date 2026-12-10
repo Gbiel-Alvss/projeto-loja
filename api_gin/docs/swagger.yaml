@@ -166,6 +166,29 @@ paths:
       summary: Consultar tendências de busca
       tags:
       - analytics
+  /auth/me:
+    get:
+      description: Retorna o tenant_id e a role resolvidos a partir da API Key enviada.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Identidade da sessão atual
+      tags:
+      - sistema
   /eventos/busca:
     post:
       consumes:
@@ -173,6 +196,11 @@ paths:
       description: Valida e enfileira de forma assíncrona um evento de busca do catálogo,
         respondendo imediatamente 202 Accepted.
       parameters:
+      - description: Chave pública da loja (tenant)
+        in: header
+        name: X-Tenant-Key
+        required: true
+        type: string
       - description: Dados do evento de busca
         in: body
         name: evento
@@ -190,6 +218,12 @@ paths:
             type: object
         "400":
           description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
           schema:
             additionalProperties:
               type: string
@@ -291,6 +325,50 @@ paths:
       security:
       - ApiKeyAuth: []
       summary: Perguntar ao agente de IA
+      tags:
+      - ia
+  /ia/perguntar/stream:
+    post:
+      consumes:
+      - application/json
+      description: 'Responde em tempo real via Server-Sent Events (event: status,
+        delta, done, error). Usa authRBACMiddleware e rateLimitMiddleware isolados
+        por tenant.'
+      parameters:
+      - description: Pergunta e session_id opcional
+        in: body
+        name: pergunta
+        required: true
+        schema:
+          $ref: '#/definitions/main.PerguntaIARequest'
+      produces:
+      - text/event-stream
+      responses:
+        "200":
+          description: OK
+          schema:
+            type: string
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "429":
+          description: Too Many Requests
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Perguntar ao agente de IA com streaming SSE
       tags:
       - ia
   /pedidos:

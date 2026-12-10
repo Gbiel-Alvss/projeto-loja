@@ -215,18 +215,25 @@ func executarChatStreamComCliente(
 		return Message{}, fmt.Errorf("status %d da Google: %s", resp.StatusCode, string(corpoErro))
 	}
 
-	return lerStreamSSEChat(resp.Body, onDelta)
+	return lerStreamSSEChat(ctx, resp.Body, onDelta)
 }
 
-func lerStreamSSEChat(r io.Reader, onDelta func(string) error) (Message, error) {
+func lerStreamSSEChat(ctx context.Context, r io.Reader, onDelta func(string) error) (Message, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 
 	var conteudo strings.Builder
+	var extraContent any
 	toolCallsPorIndice := make(map[int]*ToolCall)
 	var ordemIndices []int
 
 	for scanner.Scan() {
+		if err := ctx.Err(); err != nil {
+			return Message{}, err
+		}
 		linha := strings.TrimSpace(scanner.Text())
 		if linha == "" || strings.HasPrefix(linha, ":") {
 			continue
@@ -243,12 +250,14 @@ func lerStreamSSEChat(r io.Reader, onDelta func(string) error) (Message, error) 
 		var chunk struct {
 			Choices []struct {
 				Delta struct {
-					Content   string `json:"content"`
-					ToolCalls []struct {
-						Index    int    `json:"index"`
-						ID       string `json:"id"`
-						Type     string `json:"type"`
-						Function struct {
+					Content      string `json:"content"`
+					ExtraContent any    `json:"extra_content,omitempty"`
+					ToolCalls    []struct {
+						Index        int    `json:"index"`
+						ID           string `json:"id"`
+						Type         string `json:"type"`
+						ExtraContent any    `json:"extra_content,omitempty"`
+						Function     struct {
 							Name      string `json:"name"`
 							Arguments string `json:"arguments"`
 						} `json:"function"`
@@ -265,6 +274,9 @@ func lerStreamSSEChat(r io.Reader, onDelta func(string) error) (Message, error) 
 		}
 
 		delta := chunk.Choices[0].Delta
+		if delta.ExtraContent != nil {
+			extraContent = delta.ExtraContent
+		}
 		if delta.Content != "" {
 			conteudo.WriteString(delta.Content)
 			if onDelta != nil {
@@ -287,6 +299,9 @@ func lerStreamSSEChat(r io.Reader, onDelta func(string) error) (Message, error) 
 			if tc.Type != "" {
 				atual.Type = tc.Type
 			}
+			if tc.ExtraContent != nil {
+				atual.ExtraContent = tc.ExtraContent
+			}
 			if tc.Function.Name != "" {
 				atual.Function.Name += tc.Function.Name
 			}
@@ -296,6 +311,9 @@ func lerStreamSSEChat(r io.Reader, onDelta func(string) error) (Message, error) 
 		}
 	}
 
+	if err := ctx.Err(); err != nil {
+		return Message{}, err
+	}
 	if err := scanner.Err(); err != nil {
 		return Message{}, err
 	}
@@ -306,9 +324,10 @@ func lerStreamSSEChat(r io.Reader, onDelta func(string) error) (Message, error) 
 	}
 
 	return Message{
-		Role:      "assistant",
-		Content:   conteudo.String(),
-		ToolCalls: calls,
+		Role:        "assistant",
+		Content:     conteudo.String(),
+		ToolCalls:   calls,
+		ExtraConent: extraContent,
 	}, nil
 }
 

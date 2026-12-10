@@ -154,6 +154,38 @@ class TestBuscadorPersistencia(unittest.TestCase):
             else:
                 os.environ["GEMINI_API_KEY"] = orig
 
+    def test_multi_tenant_isolamento_e_idempotencia_por_tenant(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fonte_a = os.path.join(tmp, "politica_a.txt")
+            fonte_b = os.path.join(tmp, "politica_b.txt")
+            indice = os.path.join(tmp, "embeddings.json")
+            with open(fonte_a, "w", encoding="utf-8") as f:
+                f.write("Troca em ate 30 dias corridos na Loja A.")
+            with open(fonte_b, "w", encoding="utf-8") as f:
+                f.write("Troca em ate 7 dias corridos na Loja B.")
+
+            with self.assertRaises(ValueError):
+                buscador.indexar_politicas(fonte_a, indice, embed_fn=lambda _: [1.0, 0.0], tenant_id="")
+
+            buscador.indexar_politicas(fonte_a, indice, embed_fn=lambda _: [1.0, 0.0], tenant_id="tenant_a")
+            buscador.indexar_politicas(fonte_b, indice, embed_fn=lambda _: [1.0, 0.0], tenant_id="tenant_b")
+
+            res_a = buscador.buscar_chunks_similares(
+                "prazo de troca", caminho_indice=indice, limiar=0.5, embed_fn=lambda _: [1.0, 0.0], tenant_id="tenant_a"
+            )
+            res_b = buscador.buscar_chunks_similares(
+                "prazo de troca", caminho_indice=indice, limiar=0.5, embed_fn=lambda _: [1.0, 0.0], tenant_id="tenant_b"
+            )
+            self.assertEqual(len(res_a), 1)
+            self.assertIn("Loja A", res_a[0]["texto"])
+            self.assertEqual(len(res_b), 1)
+            self.assertIn("Loja B", res_b[0]["texto"])
+
+            # Mesmo texto em tenants diferentes gera content_hash distinto
+            h_a = chunker.calcular_content_hash("tenant_a", "Texto identico")
+            h_b = chunker.calcular_content_hash("tenant_b", "Texto identico")
+            self.assertNotEqual(h_a, h_b)
+
 
 class TestAvaliarRAG(unittest.TestCase):
     def test_golden_dataset_retorna_metricas_validas(self):

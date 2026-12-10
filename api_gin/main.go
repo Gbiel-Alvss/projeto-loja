@@ -88,30 +88,52 @@ func requestLoggerMiddleware() gin.HandlerFunc {
 }
 
 func setupRouter(h *LojaHandler, apiAuthKey, webhookSecret string, iaLimiter *RateLimiter) *gin.Engine {
-	keyRoles := map[string]string{}
+	identities := map[string]AuthIdentity{}
 	if apiAuthKey != "" {
-		keyRoles[apiAuthKey] = "admin"
+		identities[apiAuthKey] = AuthIdentity{TenantID: defaultTenantID, Role: "admin"}
 	}
+	publicKeys := map[string]string{defaultTenantPublicKey: defaultTenantID}
 	eventosLimiter := NovoRateLimiter(rateLimitEventosPadrao, time.Minute)
-	return setupRouterComRBAC(h, keyRoles, webhookSecret, iaLimiter, eventosLimiter)
+	return setupRouterComIdentidades(h, identities, publicKeys, webhookSecret, iaLimiter, eventosLimiter)
 }
 
 func setupRouterComRBAC(h *LojaHandler, keyRoles map[string]string, webhookSecret string, iaLimiter, eventosLimiter *RateLimiter) *gin.Engine {
+	identities := make(map[string]AuthIdentity, len(keyRoles))
+	for k, role := range keyRoles {
+		identities[k] = AuthIdentity{TenantID: defaultTenantID, Role: role}
+	}
+	publicKeys := map[string]string{defaultTenantPublicKey: defaultTenantID}
+	return setupRouterComIdentidades(h, identities, publicKeys, webhookSecret, iaLimiter, eventosLimiter)
+}
+
+func setupRouterComIdentidades(
+	h *LojaHandler,
+	identities map[string]AuthIdentity,
+	tenantPublicKeys map[string]string,
+	webhookSecret string,
+	iaLimiter, eventosLimiter *RateLimiter,
+	corsOrigins ...string,
+) *gin.Engine {
+	if len(corsOrigins) == 0 {
+		corsOrigins = []string{defaultCORSOrigin}
+	}
 	r := gin.New()
-	r.Use(gin.Recovery(), requestLoggerMiddleware())
+	r.Use(gin.Recovery(), corsMiddleware(corsOrigins), requestLoggerMiddleware())
 	r.GET("/health", h.healthHandler)
 	r.GET("/metrics", gin.WrapH(appMetrics.Handler()))
 	r.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
-	r.GET("/pedidos", h.listarPedidosHandler)
-	r.POST("/pedidos", hmacSignatureMiddleware(webhookSecret), h.criarPedidoHandler)
-	r.PATCH("/pedidos/:id", h.atualizarStatusPedidoHandler)
-	r.DELETE("/pedidos/:id", h.removerPedidoHandler)
-	r.POST("/eventos/busca", rateLimitMiddleware(eventosLimiter), h.registrarEventoBuscaHandler)
+	r.POST("/eventos/busca", tenantKeyMiddleware(tenantPublicKeys), rateLimitMiddleware(eventosLimiter), h.registrarEventoBuscaHandler)
 
 	protegidas := r.Group("/")
-	protegidas.Use(authRBACMiddleware(keyRoles))
+	protegidas.Use(authRBACMiddleware(identities))
+	protegidas.GET("/auth/me", h.authMeHandler)
+	protegidas.GET("/pedidos", h.listarPedidosHandler)
+	protegidas.POST("/pedidos", hmacSignatureMiddleware(webhookSecret), h.criarPedidoHandler)
+	protegidas.PATCH("/pedidos/:id", h.atualizarStatusPedidoHandler)
+	protegidas.DELETE("/pedidos/:id", h.removerPedidoHandler)
 	protegidas.GET("/faturamento", requireRoles("financeiro", "admin"), h.faturamentoHandler)
 	protegidas.POST("/ia/perguntar", requireRoles("admin"), rateLimitMiddleware(iaLimiter), h.perguntarIAHandler)
+	protegidas.POST("/ia/perguntar/stream", requireRoles("admin"), rateLimitMiddleware(iaLimiter), h.perguntarIAStreamHandler)
 	protegidas.GET("/analytics/tendencias", requireRoles("marketing", "admin"), h.tendenciasBuscaHandler)
 
 	return r
@@ -159,11 +181,11 @@ func main() {
 	agente := NovoAgenteIA(service)
 	handler := NovoLojaHandler(service, agente)
 
-	sse := IniciarServidorMCP(service)
+	sse := IniciarServidorMCP(service, cfg.APIIdentities)
 	iaLimiter := NovoRateLimiter(cfg.RateLimitIAPerMin, time.Minute)
 	eventosLimiter := NovoRateLimiter(cfg.RateLimitEventosPerMin, time.Minute)
 
-	r := setupRouterComRBAC(handler, cfg.APIKeyRoles, cfg.WebhookSecret, iaLimiter, eventosLimiter)
+	r := setupRouterComIdentidades(handler, cfg.APIIdentities, cfg.TenantPublicKeys, cfg.WebhookSecret, iaLimiter, eventosLimiter, cfg.CORSAllowedOrigins...)
 	srv := &http.Server{
 		Addr:    ":" + cfg.Port,
 		Handler: r,

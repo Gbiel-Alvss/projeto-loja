@@ -10,7 +10,7 @@ import (
 func TestService_ProcessarPedido_CalculoFreteEStatus(t *testing.T) {
 	env := setupTestEnv(t)
 
-	recibo, err := env.service.ProcessarPedido(context.Background(), Pedido{
+	recibo, err := env.service.ProcessarPedido(contextoComTenantID(context.Background(), defaultTenantID), Pedido{
 		Cliente: "Fernanda",
 		Status:  "CANCELADO", // deve ser sobrescrito para CONFIRMADO na criação
 		Itens: []Item{
@@ -40,7 +40,7 @@ func TestService_ProcessarPedido_CalculoFreteEStatus(t *testing.T) {
 
 func TestService_ObterFaturamento_BancoVazioEMultiplosPedidos(t *testing.T) {
 	env := setupTestEnv(t)
-	ctx := context.Background()
+	ctx := contextoComTenantID(context.Background(), defaultTenantID)
 
 	vazio := env.service.ObterFaturamento(ctx)
 	if vazio.TotalPedidos != 0 || vazio.TotalFaturado != 0 {
@@ -69,7 +69,7 @@ func TestService_ObterFaturamento_BancoVazioEMultiplosPedidos(t *testing.T) {
 
 func TestService_AtualizarStatusPedido_NormalizacaoEValidacao(t *testing.T) {
 	env := setupTestEnv(t)
-	ctx := context.Background()
+	ctx := contextoComTenantID(context.Background(), defaultTenantID)
 	criado := criarPedidoTeste(t, env.service, "Lucas", []Item{{Nome: "Webcam", Preco: 18000}})
 
 	for _, entrada := range []string{" em_preparacao ", "ENVIADO", "entregue", "CONFIRMADO", "cancelado"} {
@@ -93,7 +93,7 @@ func TestService_AtualizarStatusPedido_NormalizacaoEValidacao(t *testing.T) {
 
 func TestService_RemoverPedido(t *testing.T) {
 	env := setupTestEnv(t)
-	ctx := context.Background()
+	ctx := contextoComTenantID(context.Background(), defaultTenantID)
 	criado := criarPedidoTeste(t, env.service, "Mariana", []Item{{Nome: "SSD", Preco: 40000}})
 
 	if err := env.service.RemoverPedido(ctx, criado.ID); err != nil {
@@ -129,7 +129,7 @@ func TestService_SimilaridadeCosseno_CasosBorda(t *testing.T) {
 
 func TestService_ProcessarPedido_IdempotenciaExternalID(t *testing.T) {
 	env := setupTestEnv(t)
-	ctx := context.Background()
+	ctx := contextoComTenantID(context.Background(), defaultTenantID)
 
 	extID := "wh-pedido-101"
 	pedido := Pedido{
@@ -159,7 +159,7 @@ func TestService_ProcessarPedido_IdempotenciaExternalID(t *testing.T) {
 
 func TestService_OutboxTransacional_CriaAtualizaRemove(t *testing.T) {
 	env := setupTestEnv(t)
-	ctx := context.Background()
+	ctx := contextoComTenantID(context.Background(), defaultTenantID)
 
 	recibo := criarPedidoTeste(t, env.service, "Lucas", []Item{{Nome: "Teclado", Preco: 35000}})
 	if _, err := env.service.AtualizarStatusPedido(ctx, recibo.ID, "ENVIADO"); err != nil {
@@ -187,7 +187,7 @@ func TestService_OutboxTransacional_CriaAtualizaRemove(t *testing.T) {
 
 func TestService_OutboxTransacional_RollbackEmFalha(t *testing.T) {
 	env := setupTestEnv(t)
-	ctx := context.Background()
+	ctx := contextoComTenantID(context.Background(), defaultTenantID)
 
 	// Simula falha na gravação da outbox removendo a tabela outbox_events
 	if err := env.db.Migrator().DropTable(&OutboxEvent{}); err != nil {
@@ -248,7 +248,7 @@ func TestOutboxWorker_ProcessaEFalha(t *testing.T) {
 
 func TestService_CacheFaturamentoEInvalidacao(t *testing.T) {
 	env := setupTestEnv(t)
-	ctx := context.Background()
+	ctx := contextoComTenantID(context.Background(), defaultTenantID)
 
 	criarPedidoTeste(t, env.service, "Lucas", []Item{{Nome: "Teclado", Preco: 10000}})
 	fat1 := env.service.ObterFaturamento(ctx)

@@ -63,12 +63,13 @@ func fecharBanco(database *gorm.DB) error {
 	return sqlDB.Close()
 }
 
-func registrarEventoOutboxTx(tx *gorm.DB, eventType string, aggregateID int64, dados any) error {
+func registrarEventoOutboxTx(tx *gorm.DB, tenantID, eventType string, aggregateID int64, dados any) error {
 	payloadBytes, err := json.Marshal(dados)
 	if err != nil {
 		return err
 	}
 	evento := OutboxEvent{
+		TenantID:    tenantID,
 		EventType:   eventType,
 		AggregateID: aggregateID,
 		Payload:     string(payloadBytes),
@@ -78,22 +79,35 @@ func registrarEventoOutboxTx(tx *gorm.DB, eventType string, aggregateID int64, d
 }
 
 func (r *PedidoRepository) SalvarPedido(ctx context.Context, p *Pedido) error {
+	tenantID, err := exigirTenantID(ctx)
+	if err != nil {
+		return err
+	}
+	p.TenantID = tenantID
 	return r.dbCtx(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Create(p).Error; err != nil {
 			return err
 		}
-		return registrarEventoOutboxTx(tx, "pedido.criado", p.ID, p)
+		return registrarEventoOutboxTx(tx, tenantID, "pedido.criado", p.ID, p)
 	})
 }
 
 func (r *PedidoRepository) ListarPedidos(ctx context.Context) []Pedido {
+	tenantID, err := exigirTenantID(ctx)
+	if err != nil {
+		return nil
+	}
 	var pedidos []Pedido
-	r.dbCtx(ctx).Preload("Itens").Find(&pedidos)
+	r.dbCtx(ctx).Preload("Itens").Where("tenant_id = ?", tenantID).Find(&pedidos)
 	return pedidos
 }
 
 func (r *PedidoRepository) ListarPedidosPaginados(ctx context.Context, filtro FiltroPedidos) ([]Pedido, int64, error) {
-	query := r.dbCtx(ctx).Model(&Pedido{})
+	tenantID, err := exigirTenantID(ctx)
+	if err != nil {
+		return nil, 0, err
+	}
+	query := r.dbCtx(ctx).Model(&Pedido{}).Where("tenant_id = ?", tenantID)
 
 	if filtro.Status != "" {
 		query = query.Where("status = ?", filtro.Status)
@@ -117,8 +131,12 @@ func (r *PedidoRepository) ListarPedidosPaginados(ctx context.Context, filtro Fi
 }
 
 func (r *PedidoRepository) BuscarPedidoPorID(ctx context.Context, id int64) (Pedido, bool) {
+	tenantID, err := exigirTenantID(ctx)
+	if err != nil {
+		return Pedido{}, false
+	}
 	var pedido Pedido
-	result := r.dbCtx(ctx).Preload("Itens").First(&pedido, id)
+	result := r.dbCtx(ctx).Preload("Itens").Where("tenant_id = ? AND id = ?", tenantID, id).First(&pedido)
 	if result.Error != nil {
 		return Pedido{}, false
 	}
@@ -126,8 +144,12 @@ func (r *PedidoRepository) BuscarPedidoPorID(ctx context.Context, id int64) (Ped
 }
 
 func (r *PedidoRepository) BuscarPedidoPorExternalID(ctx context.Context, externalID string) (Pedido, bool) {
+	tenantID, err := exigirTenantID(ctx)
+	if err != nil {
+		return Pedido{}, false
+	}
 	var pedido Pedido
-	result := r.dbCtx(ctx).Preload("Itens").Where("external_id = ?", externalID).First(&pedido)
+	result := r.dbCtx(ctx).Preload("Itens").Where("tenant_id = ? AND external_id = ?", tenantID, externalID).First(&pedido)
 	if result.Error != nil {
 		return Pedido{}, false
 	}
@@ -135,19 +157,24 @@ func (r *PedidoRepository) BuscarPedidoPorExternalID(ctx context.Context, extern
 }
 
 func (r *PedidoRepository) AtualizarStatusPedido(ctx context.Context, id int64, status string) (Pedido, error) {
+	tenantID, err := exigirTenantID(ctx)
+	if err != nil {
+		return Pedido{}, err
+	}
 	var pedido Pedido
-	err := r.dbCtx(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Preload("Itens").First(&pedido, id).Error; err != nil {
+	err = r.dbCtx(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Preload("Itens").Where("tenant_id = ? AND id = ?", tenantID, id).First(&pedido).Error; err != nil {
 			return err
 		}
 
-		if err := tx.Model(&pedido).Update("status", status).Error; err != nil {
+		if err := tx.Model(&pedido).Where("tenant_id = ?", tenantID).Update("status", status).Error; err != nil {
 			return err
 		}
 
 		pedido.Status = status
-		return registrarEventoOutboxTx(tx, "pedido.status_atualizado", pedido.ID, map[string]any{
+		return registrarEventoOutboxTx(tx, tenantID, "pedido.status_atualizado", pedido.ID, map[string]any{
 			"pedido_id": pedido.ID,
+			"tenant_id": tenantID,
 			"status":    pedido.Status,
 		})
 	})
@@ -158,9 +185,13 @@ func (r *PedidoRepository) AtualizarStatusPedido(ctx context.Context, id int64, 
 }
 
 func (r *PedidoRepository) RemoverPedido(ctx context.Context, id int64) error {
+	tenantID, err := exigirTenantID(ctx)
+	if err != nil {
+		return err
+	}
 	return r.dbCtx(ctx).Transaction(func(tx *gorm.DB) error {
 		var pedido Pedido
-		if err := tx.First(&pedido, id).Error; err != nil {
+		if err := tx.Where("tenant_id = ? AND id = ?", tenantID, id).First(&pedido).Error; err != nil {
 			return err
 		}
 
@@ -168,12 +199,13 @@ func (r *PedidoRepository) RemoverPedido(ctx context.Context, id int64) error {
 			return err
 		}
 
-		if err := tx.Delete(&Pedido{}, id).Error; err != nil {
+		if err := tx.Where("tenant_id = ? AND id = ?", tenantID, id).Delete(&Pedido{}).Error; err != nil {
 			return err
 		}
 
-		return registrarEventoOutboxTx(tx, "pedido.removido", id, map[string]any{
+		return registrarEventoOutboxTx(tx, tenantID, "pedido.removido", id, map[string]any{
 			"pedido_id": id,
+			"tenant_id": tenantID,
 		})
 	})
 }
@@ -222,10 +254,21 @@ func (r *PedidoRepository) SalvarChunksPoliticas(ctx context.Context, chunks []C
 	if r == nil || r.db == nil || len(chunks) == 0 {
 		return nil
 	}
+	tenantID, err := exigirTenantID(ctx)
+	if err != nil {
+		return err
+	}
+	for i := range chunks {
+		chunks[i].TenantID = tenantID
+	}
 	return r.dbCtx(ctx).Clauses(clause.OnConflict{UpdateAll: true}).Create(&chunks).Error
 }
 
 func (r *PedidoRepository) CarregarIndicePoliticas(ctx context.Context, caminho string) ([]ChunkPolitica, error) {
+	tenantID, err := exigirTenantID(ctx)
+	if err != nil {
+		return nil, err
+	}
 	if caminho == "" {
 		caminho = os.Getenv("RAG_INDEX_PATH")
 	}
@@ -239,14 +282,20 @@ func (r *PedidoRepository) CarregarIndicePoliticas(ctx context.Context, caminho 
 		if err := json.Unmarshal(dados, &indice); err != nil {
 			return nil, err
 		}
-		return indice.Chunks, nil
+		filtrados := make([]ChunkPolitica, 0, len(indice.Chunks))
+		for _, ch := range indice.Chunks {
+			if ch.TenantID == "" || ch.TenantID == tenantID {
+				filtrados = append(filtrados, ch)
+			}
+		}
+		return filtrados, nil
 	}
 
 	if r == nil || r.db == nil {
 		return nil, nil
 	}
 	var chunks []ChunkPolitica
-	if err := r.dbCtx(ctx).Order("chunk_index asc").Find(&chunks).Error; err != nil {
+	if err := r.dbCtx(ctx).Where("tenant_id = ?", tenantID).Order("chunk_index asc").Find(&chunks).Error; err != nil {
 		return nil, err
 	}
 	return chunks, nil
@@ -254,6 +303,10 @@ func (r *PedidoRepository) CarregarIndicePoliticas(ctx context.Context, caminho 
 
 func (r *PedidoRepository) BuscarScoresFullTextPoliticas(ctx context.Context, pergunta string) map[string]float64 {
 	if r == nil || r.db == nil || r.db.Dialector.Name() != "postgres" {
+		return nil
+	}
+	tenantID, err := exigirTenantID(ctx)
+	if err != nil {
 		return nil
 	}
 	pergunta = strings.TrimSpace(pergunta)
@@ -266,13 +319,13 @@ func (r *PedidoRepository) BuscarScoresFullTextPoliticas(ctx context.Context, pe
 		Rank float64
 	}
 	var rows []ftsRow
-	err := r.dbCtx(ctx).Raw(
+	err = r.dbCtx(ctx).Raw(
 		`SELECT id, ts_rank(texto_tsv, plainto_tsquery('portuguese', ?)) AS rank
 		 FROM chunk_politicas
-		 WHERE texto_tsv @@ plainto_tsquery('portuguese', ?)
+		 WHERE tenant_id = ? AND texto_tsv @@ plainto_tsquery('portuguese', ?)
 		 ORDER BY rank DESC
 		 LIMIT 20`,
-		pergunta, pergunta,
+		pergunta, tenantID, pergunta,
 	).Scan(&rows).Error
 	if err != nil || len(rows) == 0 {
 		return nil
@@ -293,8 +346,12 @@ func (r *PedidoRepository) ListarMensagensSessao(ctx context.Context, sessionID 
 	if r == nil || r.db == nil {
 		return nil, nil
 	}
+	tenantID, err := exigirTenantID(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var mensagens []MensagemSessao
-	query := r.dbCtx(ctx).Where("session_id = ?", sessionID).Order("id desc")
+	query := r.dbCtx(ctx).Where("tenant_id = ? AND session_id = ?", tenantID, sessionID).Order("id desc")
 	if limite > 0 {
 		query = query.Limit(limite)
 	}
@@ -312,9 +369,13 @@ func (r *PedidoRepository) SalvarTurnoSessao(ctx context.Context, sessionID, per
 	if r == nil || r.db == nil {
 		return nil
 	}
+	tenantID, err := exigirTenantID(ctx)
+	if err != nil {
+		return err
+	}
 	registros := []MensagemSessao{
-		{SessionID: sessionID, Role: "user", Content: pergunta},
-		{SessionID: sessionID, Role: "assistant", Content: resposta},
+		{TenantID: tenantID, SessionID: sessionID, Role: "user", Content: pergunta},
+		{TenantID: tenantID, SessionID: sessionID, Role: "assistant", Content: resposta},
 	}
 	return r.dbCtx(ctx).Transaction(func(tx *gorm.DB) error {
 		return tx.Create(&registros).Error
@@ -325,12 +386,26 @@ func (r *PedidoRepository) SalvarEventos(ctx context.Context, eventos []EventoBu
 	if r == nil || r.db == nil || len(eventos) == 0 {
 		return nil
 	}
+	ctxTenant := tenantIDDoContexto(ctx)
+	for i := range eventos {
+		eventos[i].TenantID = strings.TrimSpace(eventos[i].TenantID)
+		if eventos[i].TenantID == "" {
+			eventos[i].TenantID = ctxTenant
+		}
+		if eventos[i].TenantID == "" {
+			return ErrTenantObrigatorio
+		}
+	}
 	return r.dbCtx(ctx).Create(&eventos).Error
 }
 
 func (r *PedidoRepository) BuscarTendencias(ctx context.Context, dias int, limite int, semResultado bool) ([]TendenciaResultado, error) {
 	if r == nil || r.db == nil {
 		return nil, nil
+	}
+	tenantID, err := exigirTenantID(ctx)
+	if err != nil {
+		return nil, err
 	}
 	if dias <= 0 {
 		dias = 7
@@ -343,14 +418,14 @@ func (r *PedidoRepository) BuscarTendencias(ctx context.Context, dias int, limit
 	query := r.dbCtx(ctx).
 		Model(&EventoBusca{}).
 		Select("termo, COUNT(*) AS total_buscas, COALESCE(AVG(resultados_encontrados), 0) AS media_resultados").
-		Where("created_at >= ?", desde)
+		Where("tenant_id = ? AND created_at >= ?", tenantID, desde)
 
 	if semResultado {
 		query = query.Where("resultados_encontrados = 0")
 	}
 
 	var resultados []TendenciaResultado
-	err := query.
+	err = query.
 		Group("termo").
 		Order("total_buscas DESC").
 		Limit(limite).

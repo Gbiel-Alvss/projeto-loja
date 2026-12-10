@@ -18,7 +18,7 @@ func TestListarPedidosService(t *testing.T) {
 	criarPedidoTeste(t, env.service, "Lucas", []Item{{Nome: "Teclado", Preco: 35000}})
 	criarPedidoTeste(t, env.service, "Ana", []Item{{Nome: "Mouse", Preco: 12000}})
 
-	pedidos := env.service.ListarPedidos(context.Background())
+	pedidos := env.service.ListarPedidos(contextoComTenantID(context.Background(), defaultTenantID))
 	if len(pedidos) != 2 {
 		t.Fatalf("esperava 2 pedidos, obteve %d", len(pedidos))
 	}
@@ -26,7 +26,7 @@ func TestListarPedidosService(t *testing.T) {
 
 func TestBuscarPedidoPorIDService(t *testing.T) {
 	env := setupTestEnv(t)
-	ctx := context.Background()
+	ctx := contextoComTenantID(context.Background(), defaultTenantID)
 	criado := criarPedidoTeste(t, env.service, "Lucas", []Item{{Nome: "Teclado", Preco: 35000}})
 
 	pedido, err := env.service.BuscarPedidoPorID(ctx, criado.ID)
@@ -50,7 +50,7 @@ func TestExecutarToolAgente_ListarPedidos(t *testing.T) {
 	env := setupTestEnv(t)
 	criarPedidoTeste(t, env.service, "Lucas", []Item{{Nome: "Teclado", Preco: 35000}})
 
-	resultado := env.agente.executarTool(context.Background(), "listar_pedidos", "{}")
+	resultado := env.agente.executarTool(contextoComTenantID(context.Background(), defaultTenantID), "listar_pedidos", "{}")
 
 	var pedidos []Pedido
 	if err := json.Unmarshal([]byte(resultado), &pedidos); err != nil {
@@ -66,7 +66,7 @@ func TestExecutarToolAgente_BuscarPedidoPorID_Sucesso(t *testing.T) {
 	criado := criarPedidoTeste(t, env.service, "Lucas", []Item{{Nome: "Teclado", Preco: 35000}})
 
 	args, _ := json.Marshal(map[string]any{"pedido_id": criado.ID})
-	resultado := env.agente.executarTool(context.Background(), "buscar_pedido_por_id", string(args))
+	resultado := env.agente.executarTool(contextoComTenantID(context.Background(), defaultTenantID), "buscar_pedido_por_id", string(args))
 
 	var pedido Pedido
 	if err := json.Unmarshal([]byte(resultado), &pedido); err != nil {
@@ -92,7 +92,7 @@ func TestExecutarToolAgente_BuscarPedidoPorID_ErrosEstruturados(t *testing.T) {
 
 	for _, tc := range casos {
 		t.Run(tc.nome, func(t *testing.T) {
-			resultado := env.agente.executarTool(context.Background(), "buscar_pedido_por_id", tc.args)
+			resultado := env.agente.executarTool(contextoComTenantID(context.Background(), defaultTenantID), "buscar_pedido_por_id", tc.args)
 			var payload map[string]string
 			if err := json.Unmarshal([]byte(resultado), &payload); err != nil {
 				t.Fatalf("esperava JSON estruturado de erro, obteve %q: %v", resultado, err)
@@ -157,7 +157,7 @@ func TestExecutarAgenteComCliente_MultiTurno(t *testing.T) {
 		}
 	}
 
-	resp, err := env.agente.Executar(context.Background(), "Quais itens estão no pedido do Lucas?", "")
+	resp, err := env.agente.Executar(contextoComTenantID(context.Background(), defaultTenantID), "Quais itens estão no pedido do Lucas?", "")
 	if err != nil {
 		t.Fatalf("erro inesperado: %v", err)
 	}
@@ -192,7 +192,7 @@ func TestExecutarAgenteComCliente_LimiteIteracoes(t *testing.T) {
 		}, nil
 	}
 
-	_, err := env.agente.Executar(context.Background(), "Loop infinito", "")
+	_, err := env.agente.Executar(contextoComTenantID(context.Background(), defaultTenantID), "Loop infinito", "")
 	if err == nil {
 		t.Fatalf("esperava erro ao atingir o limite máximo de iterações")
 	}
@@ -215,7 +215,7 @@ func TestConstruirServidorMCP_RegistraTools(t *testing.T) {
 	}
 
 	toolBuscar := s.GetTool("buscar_pedido_por_id")
-	res, err := toolBuscar.Handler(context.Background(), mcp.CallToolRequest{
+	res, err := toolBuscar.Handler(contextoComTenantID(context.Background(), defaultTenantID), mcp.CallToolRequest{
 		Params: mcp.CallToolParams{
 			Name:      "buscar_pedido_por_id",
 			Arguments: map[string]any{"pedido_id": float64(criado.ID)},
@@ -352,7 +352,7 @@ func TestExecutarAgenteComCliente_MultiplasToolsNoMesmoTurno(t *testing.T) {
 		}, nil
 	}
 
-	resp, err := env.agente.Executar(context.Background(), "Qual o faturamento e quais os pedidos?", "")
+	resp, err := env.agente.Executar(contextoComTenantID(context.Background(), defaultTenantID), "Qual o faturamento e quais os pedidos?", "")
 	if err != nil {
 		t.Fatalf("erro inesperado: %v", err)
 	}
@@ -376,34 +376,34 @@ func TestSemanticCache_HitPorSimilaridadeEExpiracao(t *testing.T) {
 	cache := NovoSemanticCache(0.92, 5*time.Minute, 10)
 	cache.agora = func() time.Time { return agora }
 
-	cache.Salvar("", "Qual o prazo de troca?", []float64{1.0, 0.0}, "Até 30 dias corridos.")
+	cache.Salvar(defaultTenantID, "", "Qual o prazo de troca?", []float64{1.0, 0.0}, "Até 30 dias corridos.")
 
 	// Similaridade ~0.995 >= 0.92 -> hit
-	resp, score, ok := cache.Buscar("", []float64{0.99, 0.10})
+	resp, score, ok := cache.Buscar(defaultTenantID, "", []float64{0.99, 0.10})
 	if !ok || resp != "Até 30 dias corridos." || score < 0.92 {
 		t.Fatalf("esperava cache hit, obteve ok=%v score=%f resp=%q", ok, score, resp)
 	}
 
 	// Sessão diferente não vaza resposta
-	if _, _, ok := cache.Buscar("sessao-outro", []float64{1.0, 0.0}); ok {
+	if _, _, ok := cache.Buscar(defaultTenantID, "sessao-outro", []float64{1.0, 0.0}); ok {
 		t.Fatalf("esperava isolamento entre sessões")
 	}
 
 	// Similaridade baixa -> miss
-	if _, _, ok := cache.Buscar("", []float64{0.0, 1.0}); ok {
+	if _, _, ok := cache.Buscar(defaultTenantID, "", []float64{0.0, 1.0}); ok {
 		t.Fatalf("esperava cache miss para pergunta diferente")
 	}
 
 	// Expirado por TTL -> miss
 	agora = agora.Add(6 * time.Minute)
-	if _, _, ok := cache.Buscar("", []float64{1.0, 0.0}); ok {
+	if _, _, ok := cache.Buscar(defaultTenantID, "", []float64{1.0, 0.0}); ok {
 		t.Fatalf("esperava cache miss após expirar TTL")
 	}
 }
 
 func TestAgente_SemanticCacheEvitaChamadaDuplicadaLLM(t *testing.T) {
 	env := setupTestEnv(t)
-	ctx := context.Background()
+	ctx := contextoComTenantID(context.Background(), defaultTenantID)
 
 	chamadasLLM := 0
 	env.agente.enviarChat = func(context.Context, ChatRequest) (ChatResponde, error) {
@@ -482,7 +482,7 @@ func TestEnviarChatStream_ParseiaSSEEToolCalls(t *testing.T) {
 
 func TestAgenteEMCP_ObterTendenciasBusca(t *testing.T) {
 	env := setupTestEnv(t)
-	ctx := context.Background()
+	ctx := contextoComTenantID(context.Background(), defaultTenantID)
 
 	agora := time.Now()
 	if err := env.repo.SalvarEventos(ctx, []EventoBusca{

@@ -8,7 +8,7 @@ import (
 
 func TestRepository_SalvarEventosEBuscarTendencias(t *testing.T) {
 	env := setupTestEnv(t)
-	ctx := context.Background()
+	ctx := contextoComTenantID(context.Background(), defaultTenantID)
 
 	// Lote vazio não deve falhar
 	if err := env.repo.SalvarEventos(ctx, nil); err != nil {

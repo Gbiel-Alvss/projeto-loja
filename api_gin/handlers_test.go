@@ -42,6 +42,7 @@ func TestHandlers_CriarPedido_SucessoEValidacao(t *testing.T) {
 	payloadValido := `{"cliente":"Lucas Lima","items":[{"nome":"Teclado","preco":350.00},{"nome":"Mouse","preco":150.00}]}`
 	req := httptest.NewRequest(http.MethodPost, "/pedidos", bytes.NewBufferString(payloadValido))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-API-Key", testAPIAuthKey)
 	req.Header.Set("X-Signature", assinarBodyHMAC(payloadValido, testWebhookSecret))
 	w := httptest.NewRecorder()
 	env.router.ServeHTTP(w, req)
@@ -62,6 +63,7 @@ func TestHandlers_CriarPedido_SucessoEValidacao(t *testing.T) {
 	payloadDecimal := `{"cliente":"Maria","items":[{"nome":"Cabo","preco":19.99},{"nome":"Capa","preco":0.01}]}`
 	reqDec := httptest.NewRequest(http.MethodPost, "/pedidos", bytes.NewBufferString(payloadDecimal))
 	reqDec.Header.Set("Content-Type", "application/json")
+	reqDec.Header.Set("X-API-Key", testAPIAuthKey)
 	reqDec.Header.Set("X-Signature", assinarBodyHMAC(payloadDecimal, testWebhookSecret))
 	wDec := httptest.NewRecorder()
 	env.router.ServeHTTP(wDec, reqDec)
@@ -86,6 +88,7 @@ func TestHandlers_CriarPedido_SucessoEValidacao(t *testing.T) {
 	for _, corpo := range invalidos {
 		reqInv := httptest.NewRequest(http.MethodPost, "/pedidos", bytes.NewBufferString(corpo))
 		reqInv.Header.Set("Content-Type", "application/json")
+		reqInv.Header.Set("X-API-Key", testAPIAuthKey)
 		reqInv.Header.Set("X-Signature", assinarBodyHMAC(corpo, testWebhookSecret))
 		wInv := httptest.NewRecorder()
 		env.router.ServeHTTP(wInv, reqInv)
@@ -100,6 +103,7 @@ func TestHandlers_ListarEBuscarPedidos(t *testing.T) {
 	env := setupTestEnv(t)
 
 	reqVazio := httptest.NewRequest(http.MethodGet, "/pedidos", nil)
+	reqVazio.Header.Set("X-API-Key", testAPIAuthKey)
 	wVazio := httptest.NewRecorder()
 	env.router.ServeHTTP(wVazio, reqVazio)
 	if wVazio.Code != http.StatusOK {
@@ -109,6 +113,7 @@ func TestHandlers_ListarEBuscarPedidos(t *testing.T) {
 	criado := criarPedidoTeste(t, env.service, "Ana", []Item{{Nome: "Fone", Preco: 120}})
 
 	reqLista := httptest.NewRequest(http.MethodGet, "/pedidos", nil)
+	reqLista.Header.Set("X-API-Key", testAPIAuthKey)
 	wLista := httptest.NewRecorder()
 	env.router.ServeHTTP(wLista, reqLista)
 	if wLista.Code != http.StatusOK {
@@ -123,6 +128,7 @@ func TestHandlers_ListarEBuscarPedidos(t *testing.T) {
 	}
 
 	reqID := httptest.NewRequest(http.MethodGet, "/pedidos?id="+strconv.FormatInt(criado.ID, 10), nil)
+	reqID.Header.Set("X-API-Key", testAPIAuthKey)
 	wID := httptest.NewRecorder()
 	env.router.ServeHTTP(wID, reqID)
 	if wID.Code != http.StatusOK {
@@ -131,6 +137,7 @@ func TestHandlers_ListarEBuscarPedidos(t *testing.T) {
 
 	for _, idInv := range []string{"abc", "0", "-3"} {
 		reqBad := httptest.NewRequest(http.MethodGet, "/pedidos?id="+idInv, nil)
+		reqBad.Header.Set("X-API-Key", testAPIAuthKey)
 		wBad := httptest.NewRecorder()
 		env.router.ServeHTTP(wBad, reqBad)
 		if wBad.Code != http.StatusBadRequest {
@@ -139,6 +146,7 @@ func TestHandlers_ListarEBuscarPedidos(t *testing.T) {
 	}
 
 	req404 := httptest.NewRequest(http.MethodGet, "/pedidos?id=999", nil)
+	req404.Header.Set("X-API-Key", testAPIAuthKey)
 	w404 := httptest.NewRecorder()
 	env.router.ServeHTTP(w404, req404)
 	if w404.Code != http.StatusNotFound {
@@ -279,7 +287,7 @@ func TestHandlers_AuthMiddleware_PermiteComXAPIKeyEBearer(t *testing.T) {
 	}
 
 	// Rotas públicas continuam acessíveis sem chave
-	for _, path := range []string{"/health", "/pedidos"} {
+	for _, path := range []string{"/health"} {
 		reqPub := httptest.NewRequest(http.MethodGet, path, nil)
 		wPub := httptest.NewRecorder()
 		env.router.ServeHTTP(wPub, reqPub)
@@ -327,7 +335,7 @@ func TestMain_EncerrarRecursosFechaBancoEServidores(t *testing.T) {
 	sse := server.NewSSEServer(construirServidorMCP(env.service, env.agente.gerarEmbedding))
 	buscaWorker := env.service.BuscaWorker()
 	buscaWorker.Iniciar()
-	if !env.service.RegistrarBusca(EventoBusca{Termo: "  Mouse Gamer  ", ResultadosEncontrados: 4}) {
+	if !env.service.RegistrarBusca(EventoBusca{TenantID: defaultTenantID, Termo: "  Mouse Gamer  ", ResultadosEncontrados: 4}) {
 		t.Fatalf("esperava enfileirar evento de busca antes do shutdown")
 	}
 
@@ -419,12 +427,13 @@ func TestHandlers_ListarPedidosPaginacaoEFiltros(t *testing.T) {
 	p4 := criarPedidoTeste(t, env.service, "Maria", []Item{{Nome: "Item4", Preco: 4000}})
 	criarPedidoTeste(t, env.service, "Pedro", []Item{{Nome: "Item5", Preco: 5000}})
 
-	if _, err := env.service.AtualizarStatusPedido(context.Background(), p4.ID, "CANCELADO"); err != nil {
+	if _, err := env.service.AtualizarStatusPedido(contextoComTenantID(context.Background(), defaultTenantID), p4.ID, "CANCELADO"); err != nil {
 		t.Fatalf("erro ao cancelar pedido: %v", err)
 	}
 
 	// Paginação: page=2, limit=2 -> retorna 2 registros de um total de 5
 	reqPag := httptest.NewRequest(http.MethodGet, "/pedidos?page=2&limit=2", nil)
+	reqPag.Header.Set("X-API-Key", testAPIAuthKey)
 	wPag := httptest.NewRecorder()
 	env.router.ServeHTTP(wPag, reqPag)
 	if wPag.Code != http.StatusOK {
@@ -444,6 +453,7 @@ func TestHandlers_ListarPedidosPaginacaoEFiltros(t *testing.T) {
 
 	// Filtro por status
 	reqStatus := httptest.NewRequest(http.MethodGet, "/pedidos?status=cancelado", nil)
+	reqStatus.Header.Set("X-API-Key", testAPIAuthKey)
 	wStatus := httptest.NewRecorder()
 	env.router.ServeHTTP(wStatus, reqStatus)
 	if wStatus.Code != http.StatusOK {
@@ -457,6 +467,7 @@ func TestHandlers_ListarPedidosPaginacaoEFiltros(t *testing.T) {
 
 	// Filtro por cliente (case-insensitive)
 	reqCliente := httptest.NewRequest(http.MethodGet, "/pedidos?cliente=lucas", nil)
+	reqCliente.Header.Set("X-API-Key", testAPIAuthKey)
 	wCliente := httptest.NewRecorder()
 	env.router.ServeHTTP(wCliente, reqCliente)
 	if wCliente.Code != http.StatusOK {
@@ -471,6 +482,7 @@ func TestHandlers_ListarPedidosPaginacaoEFiltros(t *testing.T) {
 	// Parâmetros inválidos -> 400
 	for _, query := range []string{"page=0", "limit=-1", "page=abc", "status=INVALIDO"} {
 		reqInv := httptest.NewRequest(http.MethodGet, "/pedidos?"+query, nil)
+		reqInv.Header.Set("X-API-Key", testAPIAuthKey)
 		wInv := httptest.NewRecorder()
 		env.router.ServeHTTP(wInv, reqInv)
 		if wInv.Code != http.StatusBadRequest {
@@ -580,6 +592,7 @@ func TestHandlers_CriarPedido_HMACInvalidoOuAusente(t *testing.T) {
 	// 1. Sem header de assinatura -> 401
 	reqSem := httptest.NewRequest(http.MethodPost, "/pedidos", bytes.NewBufferString(payload))
 	reqSem.Header.Set("Content-Type", "application/json")
+	reqSem.Header.Set("X-API-Key", testAPIAuthKey)
 	wSem := httptest.NewRecorder()
 	env.router.ServeHTTP(wSem, reqSem)
 	if wSem.Code != http.StatusUnauthorized {
@@ -589,6 +602,7 @@ func TestHandlers_CriarPedido_HMACInvalidoOuAusente(t *testing.T) {
 	// 2. Assinatura inválida / corpo adulterado -> 401
 	reqAdulterado := httptest.NewRequest(http.MethodPost, "/pedidos", bytes.NewBufferString(`{"cliente":"Forjado","items":[{"nome":"Teclado","preco":1}]}`))
 	reqAdulterado.Header.Set("Content-Type", "application/json")
+	reqAdulterado.Header.Set("X-API-Key", testAPIAuthKey)
 	reqAdulterado.Header.Set("X-Signature", assinarBodyHMAC(payload, testWebhookSecret))
 	wAdulterado := httptest.NewRecorder()
 	env.router.ServeHTTP(wAdulterado, reqAdulterado)
@@ -599,6 +613,7 @@ func TestHandlers_CriarPedido_HMACInvalidoOuAusente(t *testing.T) {
 	// 3. Formato não-hex -> 401
 	reqHex := httptest.NewRequest(http.MethodPost, "/pedidos", bytes.NewBufferString(payload))
 	reqHex.Header.Set("Content-Type", "application/json")
+	reqHex.Header.Set("X-API-Key", testAPIAuthKey)
 	reqHex.Header.Set("X-Signature", "nao-e-hex")
 	wHex := httptest.NewRecorder()
 	env.router.ServeHTTP(wHex, reqHex)
@@ -609,6 +624,7 @@ func TestHandlers_CriarPedido_HMACInvalidoOuAusente(t *testing.T) {
 	// 4. X-Hub-Signature-256 com prefixo sha256= válido -> 201
 	reqHub := httptest.NewRequest(http.MethodPost, "/pedidos", bytes.NewBufferString(payload))
 	reqHub.Header.Set("Content-Type", "application/json")
+	reqHub.Header.Set("X-API-Key", testAPIAuthKey)
 	reqHub.Header.Set("X-Hub-Signature-256", "sha256="+assinarBodyHMAC(payload, testWebhookSecret))
 	wHub := httptest.NewRecorder()
 	env.router.ServeHTTP(wHub, reqHub)
@@ -626,6 +642,7 @@ func TestHandlers_CriarPedido_WebhookDuplicadoIdempotente(t *testing.T) {
 	for i := 1; i <= 2; i++ {
 		req := httptest.NewRequest(http.MethodPost, "/pedidos", bytes.NewBufferString(payload))
 		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-API-Key", testAPIAuthKey)
 		req.Header.Set("X-Signature", assinatura)
 		w := httptest.NewRecorder()
 		env.router.ServeHTTP(w, req)
@@ -644,7 +661,7 @@ func TestHandlers_CriarPedido_WebhookDuplicadoIdempotente(t *testing.T) {
 		t.Fatalf("esperava mesmo pedido_id para webhook duplicado, obteve %v", ids)
 	}
 
-	pedidos := env.service.ListarPedidos(context.Background())
+	pedidos := env.service.ListarPedidos(contextoComTenantID(context.Background(), defaultTenantID))
 	if len(pedidos) != 1 {
 		t.Fatalf("esperava apenas 1 pedido no banco após webhook repetido, obteve %d", len(pedidos))
 	}

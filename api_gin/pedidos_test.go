@@ -48,7 +48,7 @@ func setupTestEnv(t *testing.T) *testEnv {
 		t.Fatalf("erro ao abrir banco em memória: %v", err)
 	}
 
-	if err := testDB.AutoMigrate(&Pedido{}, &Item{}, &MensagemSessao{}, &ChunkPolitica{}, &OutboxEvent{}, &EventoBusca{}); err != nil {
+	if err := testDB.AutoMigrate(&Tenant{}, &Pedido{}, &Item{}, &MensagemSessao{}, &ChunkPolitica{}, &OutboxEvent{}, &EventoBusca{}); err != nil {
 		t.Fatalf("erro ao migrar schema: %v", err)
 	}
 
@@ -79,7 +79,7 @@ func setupTestEnv(t *testing.T) *testEnv {
 
 func criarPedidoTeste(t *testing.T, svc *LojaService, cliente string, itens []Item) ReciboResposta {
 	t.Helper()
-	recibo, err := svc.ProcessarPedido(context.Background(), Pedido{
+	recibo, err := svc.ProcessarPedido(contextoComTenantID(context.Background(), defaultTenantID), Pedido{
 		Cliente: cliente,
 		Itens:   itens,
 	})
@@ -100,7 +100,7 @@ func TestProcessarPedidoDefineStatusConfirmado(t *testing.T) {
 		t.Fatalf("esperava status CONFIRMADO no recibo, obteve %q", recibo.Status)
 	}
 
-	salvo, err := env.service.BuscarPedidoPorID(context.Background(), recibo.ID)
+	salvo, err := env.service.BuscarPedidoPorID(contextoComTenantID(context.Background(), defaultTenantID), recibo.ID)
 	if err != nil {
 		t.Fatalf("esperava encontrar pedido %d no banco: %v", recibo.ID, err)
 	}
@@ -116,6 +116,7 @@ func TestAtualizarStatusPedidoHandler_Sucesso(t *testing.T) {
 	body := bytes.NewBufferString(`{"status":"enviado"}`)
 	req := httptest.NewRequest(http.MethodPatch, "/pedidos/"+strconv.FormatInt(recibo.ID, 10), body)
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-API-Key", testAPIAuthKey)
 	w := httptest.NewRecorder()
 
 	env.router.ServeHTTP(w, req)
@@ -132,7 +133,7 @@ func TestAtualizarStatusPedidoHandler_Sucesso(t *testing.T) {
 		t.Fatalf("esperava status ENVIADO, obteve %q", atualizado.Status)
 	}
 
-	persistido, err := env.service.BuscarPedidoPorID(context.Background(), recibo.ID)
+	persistido, err := env.service.BuscarPedidoPorID(contextoComTenantID(context.Background(), defaultTenantID), recibo.ID)
 	if err != nil || persistido.Status != "ENVIADO" {
 		t.Fatalf("esperava status ENVIADO persistido, err=%v status=%q", err, persistido.Status)
 	}
@@ -145,6 +146,7 @@ func TestAtualizarStatusPedidoHandler_StatusInvalido(t *testing.T) {
 	body := bytes.NewBufferString(`{"status":"VOANDO"}`)
 	req := httptest.NewRequest(http.MethodPatch, "/pedidos/"+strconv.FormatInt(recibo.ID, 10), body)
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-API-Key", testAPIAuthKey)
 	w := httptest.NewRecorder()
 
 	env.router.ServeHTTP(w, req)
@@ -160,6 +162,7 @@ func TestAtualizarStatusPedidoHandler_PayloadInvalido(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodPatch, "/pedidos/"+strconv.FormatInt(recibo.ID, 10), bytes.NewBufferString(`{}`))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-API-Key", testAPIAuthKey)
 	w := httptest.NewRecorder()
 
 	env.router.ServeHTTP(w, req)
@@ -175,6 +178,7 @@ func TestAtualizarStatusPedidoHandler_IDInvalido(t *testing.T) {
 	for _, id := range []string{"abc", "0", "-5"} {
 		req := httptest.NewRequest(http.MethodPatch, "/pedidos/"+id, bytes.NewBufferString(`{"status":"ENVIADO"}`))
 		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-API-Key", testAPIAuthKey)
 		w := httptest.NewRecorder()
 
 		env.router.ServeHTTP(w, req)
@@ -190,6 +194,7 @@ func TestAtualizarStatusPedidoHandler_NaoEncontrado(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodPatch, "/pedidos/999", bytes.NewBufferString(`{"status":"ENVIADO"}`))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-API-Key", testAPIAuthKey)
 	w := httptest.NewRecorder()
 
 	env.router.ServeHTTP(w, req)
@@ -204,6 +209,7 @@ func TestRemoverPedidoHandler_Sucesso(t *testing.T) {
 	recibo := criarPedidoTeste(t, env.service, "Carlos", []Item{{Nome: "Cabo", Preco: 50}, {Nome: "Adaptador", Preco: 30}})
 
 	req := httptest.NewRequest(http.MethodDelete, "/pedidos/"+strconv.FormatInt(recibo.ID, 10), nil)
+	req.Header.Set("X-API-Key", testAPIAuthKey)
 	w := httptest.NewRecorder()
 
 	env.router.ServeHTTP(w, req)
@@ -212,7 +218,7 @@ func TestRemoverPedidoHandler_Sucesso(t *testing.T) {
 		t.Fatalf("esperava status 200, obteve %d: %s", w.Code, w.Body.String())
 	}
 
-	if _, err := env.service.BuscarPedidoPorID(context.Background(), recibo.ID); err == nil {
+	if _, err := env.service.BuscarPedidoPorID(contextoComTenantID(context.Background(), defaultTenantID), recibo.ID); err == nil {
 		t.Fatalf("esperava que pedido %d tivesse sido removido", recibo.ID)
 	}
 
@@ -228,6 +234,7 @@ func TestRemoverPedidoHandler_IDInvalido(t *testing.T) {
 
 	for _, id := range []string{"abc", "0", "-1"} {
 		req := httptest.NewRequest(http.MethodDelete, "/pedidos/"+id, nil)
+		req.Header.Set("X-API-Key", testAPIAuthKey)
 		w := httptest.NewRecorder()
 
 		env.router.ServeHTTP(w, req)
@@ -242,6 +249,7 @@ func TestRemoverPedidoHandler_NaoEncontrado(t *testing.T) {
 	env := setupTestEnv(t)
 
 	req := httptest.NewRequest(http.MethodDelete, "/pedidos/999", nil)
+	req.Header.Set("X-API-Key", testAPIAuthKey)
 	w := httptest.NewRecorder()
 
 	env.router.ServeHTTP(w, req)
@@ -258,6 +266,7 @@ func TestObterFaturamento_IgnoraPedidosCancelados(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodPatch, "/pedidos/"+strconv.FormatInt(p2.ID, 10), bytes.NewBufferString(`{"status":"CANCELADO"}`))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-API-Key", testAPIAuthKey)
 	w := httptest.NewRecorder()
 	env.router.ServeHTTP(w, req)
 
@@ -265,7 +274,7 @@ func TestObterFaturamento_IgnoraPedidosCancelados(t *testing.T) {
 		t.Fatalf("falha ao cancelar pedido %d: %d %s", p2.ID, w.Code, w.Body.String())
 	}
 
-	fat := env.service.ObterFaturamento(context.Background())
+	fat := env.service.ObterFaturamento(contextoComTenantID(context.Background(), defaultTenantID))
 	if fat.TotalPedidos != 1 {
 		t.Fatalf("esperava 1 pedido ativo no faturamento (p1=%d), obteve %d", p1.ID, fat.TotalPedidos)
 	}

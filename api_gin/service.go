@@ -39,14 +39,15 @@ type LojaService struct {
 	repo             *PedidoRepository
 	buscaWorker      *BuscaWorker
 	cacheMu          sync.RWMutex
-	faturamentoCache *FaturamentoResponse
-	onPedidoAlterado func()
+	faturamentoCache map[string]FaturamentoResponse
+	onPedidoAlterado func(tenantID string)
 }
 
 func NovoLojaService(repo *PedidoRepository) *LojaService {
 	return &LojaService{
-		repo:        repo,
-		buscaWorker: NovoBuscaWorker(repo, buscaBufferPadrao),
+		repo:             repo,
+		buscaWorker:      NovoBuscaWorker(repo, buscaBufferPadrao),
+		faturamentoCache: make(map[string]FaturamentoResponse),
 	}
 }
 
@@ -68,14 +69,18 @@ func (s *LojaService) BuscarTendencias(ctx context.Context, dias, limite int, se
 	return s.repo.BuscarTendencias(ctx, dias, limite, semResultado)
 }
 
-func (s *LojaService) invalidarCaches() {
+func (s *LojaService) invalidarCaches(tenantID string) {
 	s.cacheMu.Lock()
-	s.faturamentoCache = nil
+	if tenantID == "" {
+		s.faturamentoCache = make(map[string]FaturamentoResponse)
+	} else {
+		delete(s.faturamentoCache, tenantID)
+	}
 	cb := s.onPedidoAlterado
 	s.cacheMu.Unlock()
 
 	if cb != nil {
-		cb()
+		cb(tenantID)
 	}
 }
 
@@ -111,7 +116,7 @@ func (s *LojaService) ProcessarPedido(ctx context.Context, p Pedido) (ReciboResp
 		return ReciboResposta{}, err
 	}
 
-	s.invalidarCaches()
+	s.invalidarCaches(tenantIDDoContexto(ctx))
 	return montarRecibo(p), nil
 }
 
@@ -129,7 +134,7 @@ func (s *LojaService) AtualizarStatusPedido(ctx context.Context, id int64, novoS
 		return Pedido{}, err
 	}
 
-	s.invalidarCaches()
+	s.invalidarCaches(tenantIDDoContexto(ctx))
 	return pedido, nil
 }
 
@@ -140,7 +145,7 @@ func (s *LojaService) RemoverPedido(ctx context.Context, id int64) error {
 		}
 		return err
 	}
-	s.invalidarCaches()
+	s.invalidarCaches(tenantIDDoContexto(ctx))
 	return nil
 }
 
@@ -186,9 +191,13 @@ func (s *LojaService) BuscarPedidoPorID(ctx context.Context, id int64) (Pedido, 
 }
 
 func (s *LojaService) ObterFaturamento(ctx context.Context) FaturamentoResponse {
+	tenantID, err := exigirTenantID(ctx)
+	if err != nil {
+		return FaturamentoResponse{}
+	}
+
 	s.cacheMu.RLock()
-	if s.faturamentoCache != nil {
-		cached := *s.faturamentoCache
+	if cached, ok := s.faturamentoCache[tenantID]; ok {
 		s.cacheMu.RUnlock()
 		return cached
 	}
@@ -215,7 +224,10 @@ func (s *LojaService) ObterFaturamento(ctx context.Context) FaturamentoResponse 
 	}
 
 	s.cacheMu.Lock()
-	s.faturamentoCache = &resultado
+	if s.faturamentoCache == nil {
+		s.faturamentoCache = make(map[string]FaturamentoResponse)
+	}
+	s.faturamentoCache[tenantID] = resultado
 	s.cacheMu.Unlock()
 
 	return resultado

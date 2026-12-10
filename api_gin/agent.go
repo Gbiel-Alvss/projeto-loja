@@ -20,6 +20,7 @@ const (
 )
 
 type entradaSemanticCache struct {
+	TenantID  string
 	SessionID string
 	Pergunta  string
 	Embedding []float64
@@ -46,16 +47,32 @@ func NovoSemanticCache(limiar float64, ttl time.Duration, maxItens int) *Semanti
 }
 
 func (sc *SemanticCache) Limpar() {
+	sc.LimparTenant("")
+}
+
+func (sc *SemanticCache) LimparTenant(tenantID string) {
 	if sc == nil {
 		return
 	}
+	tenantID = strings.TrimSpace(tenantID)
 	sc.mu.Lock()
-	sc.entradas = nil
-	sc.mu.Unlock()
+	defer sc.mu.Unlock()
+	if tenantID == "" {
+		sc.entradas = nil
+		return
+	}
+	restantes := sc.entradas[:0]
+	for _, item := range sc.entradas {
+		if item.TenantID != tenantID {
+			restantes = append(restantes, item)
+		}
+	}
+	sc.entradas = restantes
 }
 
-func (sc *SemanticCache) Buscar(sessionID string, vetor []float64) (string, float64, bool) {
-	if sc == nil || len(vetor) == 0 {
+func (sc *SemanticCache) Buscar(tenantID, sessionID string, vetor []float64) (string, float64, bool) {
+	tenantID = strings.TrimSpace(tenantID)
+	if sc == nil || tenantID == "" || len(vetor) == 0 {
 		return "", 0, false
 	}
 
@@ -67,7 +84,7 @@ func (sc *SemanticCache) Buscar(sessionID string, vetor []float64) (string, floa
 	var melhorNota float64
 
 	for _, item := range sc.entradas {
-		if item.SessionID != sessionID {
+		if item.TenantID != tenantID || item.SessionID != sessionID {
 			continue
 		}
 		if sc.ttl > 0 && agora.Sub(item.CriadoEm) > sc.ttl {
@@ -86,8 +103,9 @@ func (sc *SemanticCache) Buscar(sessionID string, vetor []float64) (string, floa
 	return melhorResp, melhorNota, true
 }
 
-func (sc *SemanticCache) Salvar(sessionID, pergunta string, vetor []float64, resposta string) {
-	if sc == nil || len(vetor) == 0 || strings.TrimSpace(resposta) == "" {
+func (sc *SemanticCache) Salvar(tenantID, sessionID, pergunta string, vetor []float64, resposta string) {
+	tenantID = strings.TrimSpace(tenantID)
+	if sc == nil || tenantID == "" || len(vetor) == 0 || strings.TrimSpace(resposta) == "" {
 		return
 	}
 
@@ -98,6 +116,7 @@ func (sc *SemanticCache) Salvar(sessionID, pergunta string, vetor []float64, res
 		sc.entradas = sc.entradas[1:]
 	}
 	sc.entradas = append(sc.entradas, entradaSemanticCache{
+		TenantID:  tenantID,
 		SessionID: sessionID,
 		Pergunta:  pergunta,
 		Embedding: vetor,
@@ -118,7 +137,7 @@ func NovoAgenteIA(service *LojaService) *AgenteIA {
 	cache := NovoSemanticCache(semanticCacheLimiar, semanticCacheTTL, semanticCacheMaxEntries)
 	if service != nil {
 		service.cacheMu.Lock()
-		service.onPedidoAlterado = cache.Limpar
+		service.onPedidoAlterado = cache.LimparTenant
 		service.cacheMu.Unlock()
 	}
 
@@ -228,7 +247,11 @@ func ferramentasLoja() []Tool {
 }
 
 func (a *AgenteIA) executarTool(ctx context.Context, nome string, argumentosJSON string) string {
-	slog.Info("executando tool", "request_id", requestIDDoContexto(ctx), "tool", nome)
+	tenantID, err := exigirTenantID(ctx)
+	if err != nil {
+		return erroToolJSON("tenant_id obrigatório no contexto")
+	}
+	slog.Info("executando tool", "request_id", requestIDDoContexto(ctx), "tenant_id", tenantID, "tool", nome)
 
 	switch nome {
 	case "obter_faturamento":
@@ -374,6 +397,10 @@ func (a *AgenteIA) Executar(ctx context.Context, prompt, sessionID string) (stri
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	tenantID, err := exigirTenantID(ctx)
+	if err != nil {
+		return "", err
+	}
 
 	mensagens := []Message{
 		{
@@ -388,10 +415,11 @@ func (a *AgenteIA) Executar(ctx context.Context, prompt, sessionID string) (stri
 	if a.semanticCache != nil && a.gerarEmbedding != nil {
 		if v, embErr := a.gerarEmbedding(ctx, prompt); embErr == nil && len(v) > 0 {
 			vetorPergunta = v
-			if cachedResp, score, hit := a.semanticCache.Buscar(sessionID, vetorPergunta); hit {
+			if cachedResp, score, hit := a.semanticCache.Buscar(tenantID, sessionID, vetorPergunta); hit {
 				cacheStatus = "hit"
 				slog.Info("semantic cache hit",
 					"request_id", requestIDDoContexto(ctx),
+					"tenant_id", tenantID,
 					"session_id", sessionID,
 					"score", score,
 				)
@@ -440,7 +468,7 @@ func (a *AgenteIA) Executar(ctx context.Context, prompt, sessionID string) (stri
 		msgIA := resp.Choices[0].Message
 		if len(msgIA.ToolCalls) == 0 {
 			if a.semanticCache != nil && len(vetorPergunta) > 0 {
-				a.semanticCache.Salvar(sessionID, prompt, vetorPergunta, msgIA.Content)
+				a.semanticCache.Salvar(tenantID, sessionID, prompt, vetorPergunta, msgIA.Content)
 			}
 			if sessionID != "" {
 				if err := a.service.SalvarHistoricoSessao(ctx, sessionID, prompt, msgIA.Content); err != nil {
@@ -480,6 +508,10 @@ func (a *AgenteIA) ExecutarStream(
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	tenantID, err := exigirTenantID(ctx)
+	if err != nil {
+		return "", err
+	}
 
 	mensagens := []Message{
 		{
@@ -494,10 +526,11 @@ func (a *AgenteIA) ExecutarStream(
 	if a.semanticCache != nil && a.gerarEmbedding != nil {
 		if v, embErr := a.gerarEmbedding(ctx, prompt); embErr == nil && len(v) > 0 {
 			vetorPergunta = v
-			if cachedResp, score, hit := a.semanticCache.Buscar(sessionID, vetorPergunta); hit {
+			if cachedResp, score, hit := a.semanticCache.Buscar(tenantID, sessionID, vetorPergunta); hit {
 				cacheStatus = "hit"
 				slog.Info("semantic cache hit",
 					"request_id", requestIDDoContexto(ctx),
+					"tenant_id", tenantID,
 					"session_id", sessionID,
 					"score", score,
 				)
@@ -551,7 +584,7 @@ func (a *AgenteIA) ExecutarStream(
 
 		if len(msgIA.ToolCalls) == 0 {
 			if a.semanticCache != nil && len(vetorPergunta) > 0 {
-				a.semanticCache.Salvar(sessionID, prompt, vetorPergunta, msgIA.Content)
+				a.semanticCache.Salvar(tenantID, sessionID, prompt, vetorPergunta, msgIA.Content)
 			}
 			if sessionID != "" {
 				if err := a.service.SalvarHistoricoSessao(ctx, sessionID, prompt, msgIA.Content); err != nil {
@@ -574,4 +607,150 @@ func (a *AgenteIA) ExecutarStream(
 	}
 
 	return "", errors.New("limite máximo de iterações do agente atingido")
+}
+
+func marshalEventoSSE(dados any) string {
+	b, _ := json.Marshal(dados)
+	return string(b)
+}
+
+func (a *AgenteIA) PerguntarStream(
+	ctx context.Context,
+	sessionID, pergunta string,
+	emit func(event, payload string) error,
+) error {
+	inicio := time.Now()
+	cacheStatus := "miss"
+	statusFinal := "error"
+	defer func() {
+		appMetrics.ObservarAgente("stream", cacheStatus, statusFinal, time.Since(inicio))
+	}()
+
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	tenantID, err := exigirTenantID(ctx)
+	if err != nil {
+		return err
+	}
+
+	emitir := func(event string, dados any) error {
+		if emit == nil {
+			return nil
+		}
+		return emit(event, marshalEventoSSE(dados))
+	}
+
+	mensagens := []Message{
+		{
+			Role:    "system",
+			Content: "Você é o assistente da loja. Para dúvidas sobre trocas, devoluções, garantia, prazos ou frete, use sempre a tool consultar_politicas. Ao responder com base nos trechos retornados, cite a origem (arquivo em 'source' e seção em 'secao'). Se a tool retornar encontrado=false ou indicar que não há informação cadastrada, informe isso ao usuário e nunca invente preços, prazos ou políticas.",
+		},
+	}
+
+	sessionID = strings.TrimSpace(sessionID)
+
+	var vetorPergunta []float64
+	if a.semanticCache != nil && a.gerarEmbedding != nil {
+		if v, embErr := a.gerarEmbedding(ctx, pergunta); embErr == nil && len(v) > 0 {
+			vetorPergunta = v
+			if cachedResp, score, hit := a.semanticCache.Buscar(tenantID, sessionID, vetorPergunta); hit {
+				cacheStatus = "hit"
+				slog.Info("semantic cache hit",
+					"request_id", requestIDDoContexto(ctx),
+					"tenant_id", tenantID,
+					"session_id", sessionID,
+					"score", score,
+				)
+				if err := emitir("status", map[string]string{"step": "cache"}); err != nil {
+					return err
+				}
+				if err := emitir("delta", map[string]string{"text": cachedResp}); err != nil {
+					return err
+				}
+				if sessionID != "" {
+					if err := a.service.SalvarHistoricoSessao(ctx, sessionID, pergunta, cachedResp); err != nil {
+						slog.Warn("falha ao salvar histórico da sessão", "request_id", requestIDDoContexto(ctx), "session_id", sessionID, "err", err)
+					}
+				}
+				if err := emitir("done", map[string]any{"cached": true}); err != nil {
+					return err
+				}
+				statusFinal = "ok"
+				return nil
+			}
+		}
+	}
+
+	if sessionID != "" {
+		historico, err := a.service.CarregarHistoricoSessao(ctx, sessionID)
+		if err != nil {
+			return err
+		}
+		mensagens = append(mensagens, historico...)
+	}
+
+	mensagens = append(mensagens, Message{Role: "user", Content: pergunta})
+
+	modelo := os.Getenv("GEMINI_MODEL")
+	if modelo == "" {
+		modelo = "gemini-3.8-flash"
+	}
+
+	req := ChatRequest{
+		Model:    modelo,
+		Messages: mensagens,
+		Tools:    ferramentasLoja(),
+		Stream:   true,
+	}
+
+	for turno := 0; turno < maxTurnosAgente; turno++ {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+
+		msgIA, err := a.enviarChatStream(ctx, req, func(delta string) error {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			return emitir("delta", map[string]string{"text": delta})
+		})
+		if err != nil {
+			return err
+		}
+
+		if len(msgIA.ToolCalls) == 0 {
+			if a.semanticCache != nil && len(vetorPergunta) > 0 {
+				a.semanticCache.Salvar(tenantID, sessionID, pergunta, vetorPergunta, msgIA.Content)
+			}
+			if sessionID != "" {
+				if err := a.service.SalvarHistoricoSessao(ctx, sessionID, pergunta, msgIA.Content); err != nil {
+					slog.Warn("falha ao salvar histórico da sessão", "request_id", requestIDDoContexto(ctx), "session_id", sessionID, "err", err)
+				}
+			}
+			if err := emitir("done", map[string]any{"cached": false}); err != nil {
+				return err
+			}
+			statusFinal = "ok"
+			return nil
+		}
+
+		req.Messages = append(req.Messages, msgIA)
+		for _, chamada := range msgIA.ToolCalls {
+			if err := emitir("status", map[string]string{
+				"step": "executando_tool",
+				"tool": chamada.Function.Name,
+			}); err != nil {
+				return err
+			}
+			resultadoJSON := a.executarTool(ctx, chamada.Function.Name, chamada.Function.Arguments)
+			req.Messages = append(req.Messages, Message{
+				Role:       "tool",
+				ToolCallID: chamada.ID,
+				Content:    resultadoJSON,
+			})
+		}
+	}
+
+	return errors.New("limite máximo de iterações do agente atingido")
 }

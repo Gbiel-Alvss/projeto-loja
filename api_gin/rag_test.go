@@ -45,7 +45,7 @@ func TestCarregarIndicePoliticas(t *testing.T) {
 		},
 	})
 
-	chunks, err := env.service.CarregarIndicePoliticas(context.Background(), caminho)
+	chunks, err := env.service.CarregarIndicePoliticas(contextoComTenantID(context.Background(), defaultTenantID), caminho)
 	if err != nil {
 		t.Fatalf("erro ao carregar indice: %v", err)
 	}
@@ -56,7 +56,7 @@ func TestCarregarIndicePoliticas(t *testing.T) {
 
 func TestCarregarIndicePoliticas_DoBancoRelacional(t *testing.T) {
 	env := setupTestEnv(t)
-	ctx := context.Background()
+	ctx := contextoComTenantID(context.Background(), defaultTenantID)
 	t.Setenv("RAG_INDEX_PATH", "")
 
 	err := env.repo.SalvarChunksPoliticas(ctx, []ChunkPolitica{
@@ -147,7 +147,7 @@ func TestConsultarPoliticasService_EncontradoESemAlucinacao(t *testing.T) {
 
 func TestExecutarToolAgente_ConsultarPoliticas(t *testing.T) {
 	env := setupTestEnv(t)
-	ctx := context.Background()
+	ctx := contextoComTenantID(context.Background(), defaultTenantID)
 	caminho := criarIndiceTemporario(t, []ChunkPolitica{
 		{
 			ID:        "1",
@@ -197,7 +197,7 @@ func TestConstruirServidorMCP_RegistraConsultarPoliticas(t *testing.T) {
 		t.Fatalf("esperava tool consultar_politicas registrada no servidor MCP")
 	}
 
-	res, err := tool.Handler(context.Background(), mcp.CallToolRequest{
+	res, err := tool.Handler(contextoComTenantID(context.Background(), defaultTenantID), mcp.CallToolRequest{
 		Params: mcp.CallToolParams{
 			Name:      "consultar_politicas",
 			Arguments: map[string]any{"pergunta": "Qual o prazo de troca?"},

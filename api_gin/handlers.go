@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -49,17 +50,64 @@ func contextoReq(c *gin.Context, extras ...any) []any {
 	return append(attrs, extras...)
 }
 
-func authMiddleware(expectedKey string) gin.HandlerFunc {
-	roles := map[string]string{}
-	if expectedKey != "" {
-		roles[expectedKey] = "admin"
+func corsMiddleware(allowedOrigins []string) gin.HandlerFunc {
+	permitidas := make(map[string]bool, len(allowedOrigins))
+	for _, o := range allowedOrigins {
+		o = strings.TrimSpace(o)
+		if o != "" && o != "*" {
+			permitidas[o] = true
+		}
 	}
-	return authRBACMiddleware(roles)
+
+	return func(c *gin.Context) {
+		origin := strings.TrimSpace(c.GetHeader("Origin"))
+		if origin != "" && permitidas[origin] {
+			c.Header("Access-Control-Allow-Origin", origin)
+			c.Header("Vary", "Origin")
+			c.Header("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
+			c.Header("Access-Control-Allow-Headers", "Authorization, X-API-Key, Content-Type, X-Tenant-Key, X-Request-ID")
+			c.Header("Access-Control-Expose-Headers", "X-Request-ID, X-Total-Count, X-Page, X-Limit")
+		}
+
+		if c.Request.Method == http.MethodOptions {
+			if origin != "" && !permitidas[origin] {
+				c.AbortWithStatus(http.StatusForbidden)
+				return
+			}
+			c.AbortWithStatus(http.StatusNoContent)
+			return
+		}
+
+		c.Next()
+	}
 }
 
-func authRBACMiddleware(keyRoles map[string]string) gin.HandlerFunc {
+func authMiddleware(expectedKey string) gin.HandlerFunc {
+	identities := map[string]AuthIdentity{}
+	if expectedKey != "" {
+		identities[expectedKey] = AuthIdentity{TenantID: defaultTenantID, Role: "admin"}
+	}
+	return authRBACMiddleware(identities)
+}
+
+func resolverIdentidadeAPIKey(providedKey string, identities map[string]AuthIdentity) (AuthIdentity, bool) {
+	var matched AuthIdentity
+	found := false
+	for expectedKey, id := range identities {
+		if expectedKey != "" && subtle.ConstantTimeCompare([]byte(providedKey), []byte(expectedKey)) == 1 {
+			matched = AuthIdentity{
+				TenantID: strings.TrimSpace(id.TenantID),
+				Role:     strings.ToLower(strings.TrimSpace(id.Role)),
+			}
+			found = matched.TenantID != "" && matched.Role != ""
+		}
+	}
+	return matched, found
+}
+
+func authRBACMiddleware(identities map[string]AuthIdentity) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if len(keyRoles) == 0 {
+		if len(identities) == 0 {
 			slog.Warn("acesso não autorizado: nenhuma chave de API configurada", contextoReq(c)...)
 			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Não autorizado"})
 			return
@@ -79,20 +127,50 @@ func authRBACMiddleware(keyRoles map[string]string) gin.HandlerFunc {
 			return
 		}
 
-		matchedRole := ""
-		for expectedKey, role := range keyRoles {
-			if expectedKey != "" && subtle.ConstantTimeCompare([]byte(providedKey), []byte(expectedKey)) == 1 {
-				matchedRole = strings.ToLower(strings.TrimSpace(role))
-			}
-		}
-
-		if matchedRole == "" {
+		identity, ok := resolverIdentidadeAPIKey(providedKey, identities)
+		if !ok {
 			slog.Warn("acesso não autorizado", contextoReq(c)...)
 			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Não autorizado"})
 			return
 		}
 
-		c.Set("user_role", matchedRole)
+		c.Set("tenant_id", identity.TenantID)
+		c.Set("user_role", identity.Role)
+		c.Request = c.Request.WithContext(contextoComTenantID(c.Request.Context(), identity.TenantID))
+		c.Next()
+	}
+}
+
+func tenantKeyMiddleware(publicKeys map[string]string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if len(publicKeys) == 0 {
+			slog.Warn("acesso não autorizado: nenhuma chave pública de tenant configurada", contextoReq(c)...)
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Tenant não autorizado"})
+			return
+		}
+
+		providedKey := strings.TrimSpace(c.GetHeader("X-Tenant-Key"))
+		if providedKey == "" {
+			slog.Warn("X-Tenant-Key ausente", contextoReq(c)...)
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Header X-Tenant-Key obrigatório"})
+			return
+		}
+
+		matchedTenant := ""
+		for expectedKey, tenantID := range publicKeys {
+			if expectedKey != "" && subtle.ConstantTimeCompare([]byte(providedKey), []byte(expectedKey)) == 1 {
+				matchedTenant = strings.TrimSpace(tenantID)
+			}
+		}
+
+		if matchedTenant == "" {
+			slog.Warn("X-Tenant-Key inválido", contextoReq(c)...)
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Tenant não autorizado"})
+			return
+		}
+
+		c.Set("tenant_id", matchedTenant)
+		c.Request = c.Request.WithContext(contextoComTenantID(c.Request.Context(), matchedTenant))
 		c.Next()
 	}
 }
@@ -216,7 +294,11 @@ func rateLimitMiddleware(limiter *RateLimiter) gin.HandlerFunc {
 			return
 		}
 
-		permitido, retryAfter := limiter.Permitir(c.ClientIP())
+		chave := c.ClientIP()
+		if tenantID := tenantIDDoContexto(c.Request.Context()); tenantID != "" {
+			chave = tenantID + ":" + chave
+		}
+		permitido, retryAfter := limiter.Permitir(chave)
 		if !permitido {
 			segundos := int(retryAfter.Seconds())
 			if segundos < 1 {
@@ -243,6 +325,22 @@ func rateLimitMiddleware(limiter *RateLimiter) gin.HandlerFunc {
 // @Router       /health [get]
 func (h *LojaHandler) healthHandler(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"status": "UP"})
+}
+
+// authMeHandler godoc
+// @Summary      Identidade da sessão atual
+// @Description  Retorna o tenant_id e a role resolvidos a partir da API Key enviada.
+// @Tags         sistema
+// @Produce      json
+// @Security     ApiKeyAuth
+// @Success      200  {object}  map[string]string
+// @Failure      401  {object}  map[string]string
+// @Router       /auth/me [get]
+func (h *LojaHandler) authMeHandler(c *gin.Context) {
+	c.JSON(http.StatusOK, gin.H{
+		"tenant_id": tenantIDDoContexto(c.Request.Context()),
+		"role":      c.GetString("user_role"),
+	})
 }
 
 // faturamentoHandler godoc
@@ -555,18 +653,100 @@ func (h *LojaHandler) perguntarIAHandler(c *gin.Context) {
 	c.JSON(http.StatusOK, resposta)
 }
 
+type eventoSSE struct {
+	Event string
+	Data  string
+}
+
+// perguntarIAStreamHandler godoc
+// @Summary      Perguntar ao agente de IA com streaming SSE
+// @Description  Responde em tempo real via Server-Sent Events (event: status, delta, done, error). Usa authRBACMiddleware e rateLimitMiddleware isolados por tenant.
+// @Tags         ia
+// @Accept       json
+// @Produce      text/event-stream
+// @Security     ApiKeyAuth
+// @Param        pergunta  body      PerguntaIARequest  true  "Pergunta e session_id opcional"
+// @Success      200       {string}  string
+// @Failure      400       {object}  map[string]string
+// @Failure      401       {object}  map[string]string
+// @Failure      429       {object}  map[string]string
+// @Router       /ia/perguntar/stream [post]
+func (h *LojaHandler) perguntarIAStreamHandler(c *gin.Context) {
+	var req PerguntaIARequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.Header("Content-Type", "text/event-stream")
+	c.Header("Cache-Control", "no-cache")
+	c.Header("Connection", "keep-alive")
+	c.Header("X-Accel-Buffering", "no")
+	c.Status(http.StatusOK)
+
+	ctx, cancel := context.WithCancel(c.Request.Context())
+	defer cancel()
+
+	eventos := make(chan eventoSSE, 16)
+	concluido := make(chan struct{})
+	go func() {
+		defer close(concluido)
+		defer close(eventos)
+		emit := func(event, payload string) error {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case eventos <- eventoSSE{Event: event, Data: payload}:
+				return nil
+			}
+		}
+
+		if err := h.agente.PerguntarStream(ctx, req.SessionID, req.Pergunta, emit); err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+			slog.Error("erro ao consultar IA em stream dedicado", contextoReq(c, "session_id", req.SessionID, "err", err)...)
+			_ = emit("error", marshalEventoSSE(map[string]string{"erro": "Falha ao consultar IA"}))
+		}
+	}()
+
+	c.Writer.WriteHeaderNow()
+	for {
+		select {
+		case <-ctx.Done():
+			<-concluido
+			return
+		case ev, ok := <-eventos:
+			if !ok {
+				<-concluido
+				return
+			}
+			_, _ = io.WriteString(c.Writer, "event: "+ev.Event+"\ndata: "+ev.Data+"\n\n")
+			c.Writer.Flush()
+		}
+	}
+}
+
 // registrarEventoBuscaHandler godoc
 // @Summary      Registrar evento de busca
 // @Description  Valida e enfileira de forma assíncrona um evento de busca do catálogo, respondendo imediatamente 202 Accepted.
 // @Tags         analytics
 // @Accept       json
 // @Produce      json
-// @Param        evento  body      EventoBuscaRequest  true  "Dados do evento de busca"
-// @Success      202     {object}  map[string]string
-// @Failure      400     {object}  map[string]string
-// @Failure      429     {object}  map[string]string
+// @Param        X-Tenant-Key  header    string              true  "Chave pública da loja (tenant)"
+// @Param        evento        body      EventoBuscaRequest  true  "Dados do evento de busca"
+// @Success      202           {object}  map[string]string
+// @Failure      400           {object}  map[string]string
+// @Failure      401           {object}  map[string]string
+// @Failure      429           {object}  map[string]string
 // @Router       /eventos/busca [post]
 func (h *LojaHandler) registrarEventoBuscaHandler(c *gin.Context) {
+	tenantID, err := exigirTenantID(c.Request.Context())
+	if err != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Tenant não autorizado"})
+		return
+	}
+
 	var req EventoBuscaRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
@@ -574,6 +754,7 @@ func (h *LojaHandler) registrarEventoBuscaHandler(c *gin.Context) {
 	}
 
 	h.service.RegistrarBusca(EventoBusca{
+		TenantID:              tenantID,
 		Termo:                 req.Termo,
 		ResultadosEncontrados: req.ResultadosEncontrados,
 		Categoria:             req.Categoria,

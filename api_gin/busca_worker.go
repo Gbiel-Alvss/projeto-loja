@@ -45,6 +45,12 @@ func (w *BuscaWorker) RegistrarBusca(evento EventoBusca) bool {
 		return false
 	}
 
+	evento.TenantID = strings.TrimSpace(evento.TenantID)
+	if evento.TenantID == "" {
+		slog.Warn("evento de busca sem tenant_id; evento descartado", "termo", evento.Termo)
+		return false
+	}
+
 	evento.Termo = strings.ToLower(strings.TrimSpace(evento.Termo))
 	evento.Categoria = strings.TrimSpace(evento.Categoria)
 	if evento.Termo == "" {
