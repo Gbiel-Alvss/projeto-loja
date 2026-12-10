@@ -19,10 +19,10 @@ jobs:
         working-directory: api_gin
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Setup Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v6
         with:
           go-version-file: api_gin/go.mod
           cache-dependency-path: api_gin/go.sum
@@ -44,10 +44,10 @@ jobs:
         working-directory: etl_rag
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Setup Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: "3.12"
           cache: pip
