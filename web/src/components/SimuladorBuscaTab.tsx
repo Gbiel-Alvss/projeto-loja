@@ -1,8 +1,11 @@
 import { useState } from 'react'
+import { Check, Copy, Search, Send } from 'lucide-react'
 import { API_URL, ApiError, apiRequest } from '../api'
 
 interface Props {
   tenantKey: string
+  modoProducao?: boolean
+  ocultarCardSDK?: boolean
 }
 
 interface LogEvento {
@@ -13,7 +16,7 @@ interface LogEvento {
   hora: string
 }
 
-export function SimuladorBuscaTab({ tenantKey }: Props) {
+export function SimuladorBuscaTab({ tenantKey, modoProducao = false, ocultarCardSDK = false }: Props) {
   const [termo, setTermo] = useState('')
   const [resultados, setResultados] = useState('0')
   const [categoria, setCategoria] = useState('perifericos')
@@ -52,7 +55,7 @@ export function SimuladorBuscaTab({ tenantKey }: Props) {
         }),
       })
       setLogs((prev) => [
-        { id: Date.now(), termo: termo.trim(), status, detalhe: '202 Accepted — enfileirado no BuscaWorker', hora },
+        { id: Date.now(), termo: termo.trim(), status, detalhe: '202 Accepted — evento enfileirado', hora },
         ...prev.slice(0, 14),
       ])
       setTermo('')
@@ -67,135 +70,144 @@ export function SimuladorBuscaTab({ tenantKey }: Props) {
 
   return (
     <div className="space-y-6">
-      <form onSubmit={enviar} className="rounded-xl border border-slate-800 bg-slate-900/70 p-5">
-        <h2 className="mb-1 text-sm font-semibold uppercase tracking-wider text-slate-300">
-          Simulador de Busca Pública (POST /eventos/busca)
-        </h2>
-        <p className="mb-4 text-xs text-slate-400">
-          Usa o header <code className="text-indigo-300">X-Tenant-Key</code> configurado na barra superior para alimentar o{' '}
-          <code className="text-indigo-300">BuscaWorker</code> sem bloquear a requisição HTTP.
-        </p>
+      {!modoProducao && (
+        <form onSubmit={enviar} className="dp-card space-y-4 p-5">
+          <div>
+            <div className="flex items-center gap-2">
+              <Search className="h-4 w-4 text-[#9896FF]" strokeWidth={1.6} />
+              <h2 className="text-base font-semibold text-[#FAFAFA]">Simulador de Busca na Loja</h2>
+            </div>
+            <p className="mt-1 text-xs text-[#A1A1AA]">
+              Dispare termos buscados usando a chave pública configurada para testar o ranking de oportunidades.
+            </p>
+          </div>
 
-        <div className="grid gap-3 md:grid-cols-4">
-          <input
-            value={termo}
-            onChange={(e) => setTermo(e.target.value)}
-            maxLength={100}
-            placeholder="Termo buscado (ex: Teclado Mecânico)"
-            className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none focus:border-indigo-500"
-          />
-          <input
-            type="number"
-            min={0}
-            value={resultados}
-            onChange={(e) => setResultados(e.target.value)}
-            placeholder="Resultados encontrados"
-            className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none focus:border-indigo-500"
-          />
-          <input
-            value={categoria}
-            onChange={(e) => setCategoria(e.target.value)}
-            placeholder="Categoria"
-            className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none focus:border-indigo-500"
-          />
-          <button
-            type="submit"
-            disabled={enviando}
-            className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
-          >
-            {enviando ? 'Enviando...' : 'Disparar Evento'}
-          </button>
-        </div>
-      </form>
-
-      <section className="space-y-4 rounded-xl border border-indigo-900/60 bg-slate-900/80 p-5">
-        <div>
-          <h2 className="text-sm font-semibold uppercase tracking-wider text-indigo-300">Instalar no Site (SDK)</h2>
-          <p className="mt-1 text-xs text-slate-400">
-            Cole este snippet único no <code className="text-indigo-300">&lt;head&gt;</code> da loja para capturar buscas e pedidos
-            automaticamente usando apenas a chave pública <code className="text-indigo-300">X-Tenant-Key</code>.
-          </p>
-        </div>
-
-        <div className="space-y-2">
-          <div className="flex items-center justify-between text-xs text-slate-400">
-            <span>Tag de instalação</span>
+          <div className="grid gap-3 md:grid-cols-4">
+            <input
+              value={termo}
+              onChange={(e) => setTermo(e.target.value)}
+              maxLength={100}
+              placeholder="Termo buscado (ex: Teclado Mecânico)"
+              className="dp-input px-3.5 py-2 text-sm"
+            />
+            <input
+              type="number"
+              min={0}
+              value={resultados}
+              onChange={(e) => setResultados(e.target.value)}
+              placeholder="Resultados encontrados"
+              className="dp-input px-3.5 py-2 text-sm tabular-nums"
+            />
+            <input
+              value={categoria}
+              onChange={(e) => setCategoria(e.target.value)}
+              placeholder="Categoria"
+              className="dp-input px-3.5 py-2 text-sm"
+            />
             <button
-              type="button"
-              onClick={() => void copiarTexto('script', snippetScript)}
-              className="rounded border border-slate-700 px-2.5 py-1 text-slate-200 hover:bg-slate-800"
+              type="submit"
+              disabled={enviando}
+              className="dp-btn-primary inline-flex items-center justify-center gap-1.5 px-4 py-2 text-sm"
             >
-              {copiado === 'script' ? 'Copiado!' : 'Copiar tag'}
+              <Send className="h-3.5 w-3.5" strokeWidth={1.6} />
+              {enviando ? 'Enviando...' : 'Disparar Evento'}
             </button>
           </div>
-          <pre className="overflow-x-auto rounded-lg border border-slate-800 bg-slate-950 p-3 text-xs text-emerald-300">
-            {snippetScript}
-          </pre>
-        </div>
+        </form>
+      )}
 
-        <div className="grid gap-3 md:grid-cols-2">
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between text-xs text-slate-400">
-              <span>Exemplo: registrar busca</span>
-              <button
-                type="button"
-                onClick={() => void copiarTexto('busca', exemploBusca)}
-                className="rounded border border-slate-700 px-2 py-0.5 text-slate-200 hover:bg-slate-800"
-              >
-                {copiado === 'busca' ? 'Copiado!' : 'Copiar'}
-              </button>
-            </div>
-            <pre className="overflow-x-auto rounded-lg border border-slate-800 bg-slate-950 p-2.5 text-xs text-indigo-200">
-              {exemploBusca}
-            </pre>
+      {!ocultarCardSDK && (
+        <section className="dp-card space-y-5 p-5">
+          <div>
+            <h2 className="text-base font-semibold text-[#FAFAFA]">Instalar no Site (SDK)</h2>
+            <p className="mt-1 text-xs text-[#A1A1AA]">
+              Cole este snippet único no <code className="text-[#FAFAFA]">&lt;head&gt;</code> da loja para capturar
+              buscas e pedidos automaticamente usando apenas a chave pública{' '}
+              <code className="text-[#9896FF]">X-Tenant-Key</code>.
+            </p>
           </div>
 
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between text-xs text-slate-400">
-              <span>Exemplo: registrar pedido (página de Obrigado)</span>
+          <div className="space-y-2">
+            <div className="flex items-center justify-between text-xs text-[#A1A1AA]">
+              <span>Tag de instalação</span>
               <button
                 type="button"
-                onClick={() => void copiarTexto('pedido', exemploPedido)}
-                className="rounded border border-slate-700 px-2 py-0.5 text-slate-200 hover:bg-slate-800"
+                onClick={() => void copiarTexto('script', snippetScript)}
+                className={`inline-flex items-center gap-1 px-3.5 py-1 text-xs ${
+                  modoProducao ? 'dp-btn-primary' : 'dp-btn-ghost'
+                }`}
               >
-                {copiado === 'pedido' ? 'Copiado!' : 'Copiar'}
+                {copiado === 'script' ? (
+                  <Check className="h-3.5 w-3.5 text-[#34D399]" strokeWidth={1.8} />
+                ) : (
+                  <Copy className="h-3.5 w-3.5" strokeWidth={1.6} />
+                )}
+                {copiado === 'script' ? 'Copiado' : 'Copiar tag'}
               </button>
             </div>
-            <pre className="overflow-x-auto rounded-lg border border-slate-800 bg-slate-950 p-2.5 text-xs text-indigo-200">
-              {exemploPedido}
-            </pre>
+            <pre className="dp-panel overflow-x-auto p-3.5 font-mono text-xs text-[#E4E4E7]">{snippetScript}</pre>
           </div>
-        </div>
-      </section>
 
-      <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
-        <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-400">Eventos recentes</h3>
-        {logs.length === 0 ? (
-          <p className="text-sm text-slate-500">Nenhum evento disparado nesta sessão.</p>
-        ) : (
-          <ul className="space-y-2 text-sm">
-            {logs.map((l) => (
-              <li key={l.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-950 px-3 py-2">
-                <div>
-                  <span className="font-mono text-xs text-slate-500">[{l.hora}]</span>{' '}
-                  <span className="font-medium text-slate-100">{l.termo}</span>
-                </div>
-                <span
-                  className={`rounded px-2 py-0.5 text-xs font-medium ${
-                    l.status === 202
-                      ? 'bg-emerald-950 text-emerald-300'
-                      : l.status === 429
-                        ? 'bg-amber-950 text-amber-300'
-                        : 'bg-rose-950 text-rose-300'
-                  }`}
+          <div className="grid gap-4 md:grid-cols-2">
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-xs text-[#A1A1AA]">
+                <span>Exemplo: registrar busca</span>
+                <button
+                  type="button"
+                  onClick={() => void copiarTexto('busca', exemploBusca)}
+                  className="dp-btn-ghost px-3 py-0.5 text-xs"
                 >
-                  {l.status || 'ERR'} — {l.detalhe}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
+                  {copiado === 'busca' ? 'Copiado' : 'Copiar'}
+                </button>
+              </div>
+              <pre className="dp-panel overflow-x-auto p-3 font-mono text-xs text-[#E4E4E7]">{exemploBusca}</pre>
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-xs text-[#A1A1AA]">
+                <span>Exemplo: registrar pedido (página de Obrigado)</span>
+                <button
+                  type="button"
+                  onClick={() => void copiarTexto('pedido', exemploPedido)}
+                  className="dp-btn-ghost px-3 py-0.5 text-xs"
+                >
+                  {copiado === 'pedido' ? 'Copiado' : 'Copiar'}
+                </button>
+              </div>
+              <pre className="dp-panel overflow-x-auto p-3 font-mono text-xs text-[#E4E4E7]">{exemploPedido}</pre>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {!modoProducao && (
+        <div className="dp-card p-5">
+          <p className="mb-3 text-[11px] font-semibold uppercase tracking-wider text-[#71717A]">
+            Histórico da Sessão
+          </p>
+          {logs.length === 0 ? (
+            <p className="text-sm text-[#71717A]">Nenhum evento disparado nesta sessão.</p>
+          ) : (
+            <ul className="divide-y divide-[#1F1F24] text-sm">
+              {logs.map((l) => (
+                <li key={l.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                  <div>
+                    <span className="font-mono text-xs text-[#71717A] tabular-nums">[{l.hora}]</span>{' '}
+                    <span className="font-medium text-[#FAFAFA]">{l.termo}</span>
+                  </div>
+                  <span
+                    className={`px-2.5 py-0.5 text-xs font-medium tabular-nums ${
+                      l.status === 202 ? 'dp-badge-ok' : l.status === 429 ? 'dp-badge-warn' : 'dp-badge-err'
+                    }`}
+                  >
+                    {l.status || 'ERR'} &mdash; {l.detalhe}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
     </div>
   )
 }

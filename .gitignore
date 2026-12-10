@@ -1,7 +1,11 @@
 .env
+.env.*
+!.env.example
 *.db
 *.exe
 .idea/
 __pycache__/
 web/node_modules/
 web/dist/
+landing/node_modules/
+landing/dist/

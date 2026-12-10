@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { ShieldCheck, Webhook } from 'lucide-react'
 import { ApiError, apiRequest, assinarHMAC, assinarHMACBase64 } from '../api'
 
 type Provedor = 'generic' | 'shopify' | 'woocommerce'
@@ -70,7 +71,7 @@ export function SimuladorWebhookTab({ webhookSecret, tenantIdPadrao }: Props) {
           provedor,
           externalId,
           statusHttp: 0,
-          acao: 'Informe o Webhook Secret HMAC na barra superior.',
+          acao: 'Informe o Webhook Secret HMAC nas chaves extras.',
         },
         ...prev.slice(0, 14),
       ])
@@ -95,17 +96,20 @@ export function SimuladorWebhookTab({ webhookSecret, tenantIdPadrao }: Props) {
         extraHeaders['X-Wc-Webhook-Signature'] = await assinarHMACBase64(rawBody, webhookSecret.trim())
       }
 
-      const { data, status: httpStatus } = await apiRequest<{ status?: string; pedido?: { pedido_id?: number; status?: string } }>(
-        `/webhooks/pedidos/${provedor}`,
-        {
-          method: 'POST',
-          body: bodyEnviado,
-          extraHeaders,
-        },
-      )
+      const { data, status: httpStatus } = await apiRequest<{
+        status?: string
+        pedido?: { pedido_id?: number; status?: string }
+      }>(`/webhooks/pedidos/${provedor}`, {
+        method: 'POST',
+        body: bodyEnviado,
+        extraHeaders,
+      })
 
-      const resumo = `${data.status ?? 'ok'}${data.pedido?.pedido_id ? ` (pedido #${data.pedido.pedido_id} • ${data.pedido.status})` : ''}`
-      setLogs((prev) => [{ id: Date.now(), hora, provedor, externalId, statusHttp: httpStatus, acao: resumo }, ...prev.slice(0, 14)])
+      const resumo = `${data.status ?? 'ok'}${data.pedido?.pedido_id ? ` (pedido #${data.pedido.pedido_id} · ${data.pedido.status})` : ''}`
+      setLogs((prev) => [
+        { id: Date.now(), hora, provedor, externalId, statusHttp: httpStatus, acao: resumo },
+        ...prev.slice(0, 14),
+      ])
     } catch (err) {
       const statusHttp = err instanceof ApiError ? err.status : 0
       const acao = err instanceof ApiError ? err.message : 'Falha de rede'
@@ -117,82 +121,81 @@ export function SimuladorWebhookTab({ webhookSecret, tenantIdPadrao }: Props) {
 
   return (
     <div className="space-y-6">
-      <form onSubmit={disparar} className="space-y-4 rounded-xl border border-slate-800 bg-slate-900/70 p-5">
+      <form onSubmit={disparar} className="dp-card space-y-5 p-5">
         <div>
-          <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-300">
-            Simulador de Webhook Assinado (POST /webhooks/pedidos/:provedor)
-          </h2>
-          <p className="mt-1 text-xs text-slate-400">
-            Assina o JSON via Web Crypto API (<code className="text-indigo-300">HMAC-SHA256</code> hex ou base64) sem enviar{' '}
-            <code className="text-indigo-300">Authorization: Bearer</code>. Reenvie o mesmo <code className="text-indigo-300">external_id</code>{' '}
-            para testar idempotência (<code className="text-emerald-300">200 duplicado</code>) ou altere o status para{' '}
-            <code className="text-amber-300">cancelled</code> (<code className="text-indigo-300">200 atualizado</code>).
+          <div className="flex items-center gap-2">
+            <Webhook className="h-4 w-4 text-[#9896FF]" strokeWidth={1.6} />
+            <h2 className="text-base font-semibold text-[#FAFAFA]">Simulador de Pedido Externo (Webhook)</h2>
+          </div>
+          <p className="mt-1 text-xs text-[#A1A1AA]">
+            Envia um pedido assinado com o segredo HMAC configurado. Reenvie o mesmo código externo para validar
+            proteção contra duplicidade ou altere o status para cancelado.
           </p>
         </div>
 
-        <div className="grid gap-3 md:grid-cols-3">
-          <label className="text-xs text-slate-400">
+        <div className="grid gap-3.5 md:grid-cols-3">
+          <label className="text-xs text-[#A1A1AA]">
             Provedor (Adapter)
             <select
               value={provedor}
               onChange={(e) => setProvedor(e.target.value as Provedor)}
-              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
+              className="dp-input mt-1.5 w-full px-3.5 py-2 text-sm"
             >
               <option value="generic">generic (X-Webhook-Signature hex)</option>
               <option value="shopify">shopify (X-Shopify-Hmac-Sha256 base64)</option>
               <option value="woocommerce">woocommerce (X-Wc-Webhook-Signature base64)</option>
             </select>
           </label>
-          <label className="text-xs text-slate-400">
+          <label className="text-xs text-[#A1A1AA]">
             X-Tenant-ID
             <input
               value={tenantId}
               onChange={(e) => setTenantId(e.target.value)}
               placeholder="default"
-              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
+              className="dp-input mt-1.5 w-full px-3.5 py-2 text-sm"
             />
           </label>
-          <label className="text-xs text-slate-400">
+          <label className="text-xs text-[#A1A1AA]">
             External ID
             <input
               value={externalId}
               onChange={(e) => setExternalId(e.target.value)}
               placeholder="1001"
-              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
+              className="dp-input mt-1.5 w-full px-3.5 py-2 text-sm tabular-nums"
             />
           </label>
-          <label className="text-xs text-slate-400">
+          <label className="text-xs text-[#A1A1AA]">
             Cliente
             <input
               value={cliente}
               onChange={(e) => setCliente(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
+              className="dp-input mt-1.5 w-full px-3.5 py-2 text-sm"
             />
           </label>
-          <label className="text-xs text-slate-400">
+          <label className="text-xs text-[#A1A1AA]">
             Produto
             <input
               value={produto}
               onChange={(e) => setProduto(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
+              className="dp-input mt-1.5 w-full px-3.5 py-2 text-sm"
             />
           </label>
-          <div className="grid grid-cols-2 gap-2">
-            <label className="text-xs text-slate-400">
+          <div className="grid grid-cols-2 gap-2.5">
+            <label className="text-xs text-[#A1A1AA]">
               Valor (R$)
               <input
                 value={valor}
                 onChange={(e) => setValor(e.target.value)}
                 placeholder="199.90"
-                className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
+                className="dp-input mt-1.5 w-full px-3.5 py-2 text-sm tabular-nums"
               />
             </label>
-            <label className="text-xs text-slate-400">
+            <label className="text-xs text-[#A1A1AA]">
               Status
               <select
                 value={status}
                 onChange={(e) => setStatus(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
+                className="dp-input mt-1.5 w-full px-3.5 py-2 text-sm"
               >
                 <option value="paid">paid (CONFIRMADO)</option>
                 <option value="pending">pending (EM_PREPARACAO)</option>
@@ -205,12 +208,12 @@ export function SimuladorWebhookTab({ webhookSecret, tenantIdPadrao }: Props) {
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-          <label className="flex items-center gap-2 text-xs text-slate-300">
+          <label className="flex items-center gap-2 text-xs text-[#A1A1AA]">
             <input
               type="checkbox"
               checked={adulterarPayload}
               onChange={(e) => setAdulterarPayload(e.target.checked)}
-              className="accent-rose-500"
+              className="accent-[#9896FF]"
             />
             Adulterar 1 byte após assinar (testar 401 HMAC)
           </label>
@@ -218,40 +221,35 @@ export function SimuladorWebhookTab({ webhookSecret, tenantIdPadrao }: Props) {
           <button
             type="submit"
             disabled={enviando}
-            className="rounded-lg bg-indigo-600 px-5 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+            className="dp-btn-ghost inline-flex items-center gap-1.5 px-4 py-2 text-sm"
           >
+            <ShieldCheck className="h-4 w-4 text-[#9896FF]" strokeWidth={1.6} />
             {enviando ? 'Enviando...' : 'Assinar e Disparar Webhook'}
           </button>
         </div>
 
-        <pre className="overflow-x-auto rounded-lg border border-slate-800 bg-slate-950 p-3 text-xs text-slate-300">
-          {montarPayload()}
-        </pre>
+        <pre className="dp-panel overflow-x-auto p-3.5 font-mono text-xs text-[#E4E4E7]">{montarPayload()}</pre>
       </form>
 
-      <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
-        <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-400">Disparos recentes</h3>
+      <div className="dp-card p-5">
+        <p className="mb-3 text-[11px] font-semibold uppercase tracking-wider text-[#71717A]">Disparos Recentes</p>
         {logs.length === 0 ? (
-          <p className="text-sm text-slate-500">Nenhum webhook disparado nesta sessão.</p>
+          <p className="text-sm text-[#71717A]">Nenhum webhook disparado nesta sessão.</p>
         ) : (
-          <ul className="space-y-2 text-sm">
+          <ul className="divide-y divide-[#1F1F24] text-sm">
             {logs.map((l) => (
-              <li key={l.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-950 px-3 py-2">
-                <div>
-                  <span className="font-mono text-xs text-slate-500">[{l.hora}]</span>{' '}
-                  <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-xs text-indigo-300">{l.provedor}</span>{' '}
-                  <span className="font-mono text-xs text-slate-200">ext={l.externalId}</span>
+              <li key={l.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-xs text-[#71717A] tabular-nums">[{l.hora}]</span>
+                  <span className="dp-badge-accent px-2 py-0.5 font-mono text-xs">{l.provedor}</span>
+                  <span className="font-mono text-xs text-[#FAFAFA] tabular-nums">ext={l.externalId}</span>
                 </div>
                 <span
-                  className={`rounded px-2 py-0.5 text-xs font-medium ${
-                    l.statusHttp === 201
-                      ? 'bg-emerald-950 text-emerald-300'
-                      : l.statusHttp === 200
-                        ? 'bg-indigo-950 text-indigo-200'
-                        : 'bg-rose-950 text-rose-300'
+                  className={`px-2.5 py-0.5 text-xs font-medium tabular-nums ${
+                    l.statusHttp === 201 ? 'dp-badge-ok' : l.statusHttp === 200 ? 'dp-badge-warn' : 'dp-badge-err'
                   }`}
                 >
-                  {l.statusHttp || 'ERR'} — {l.acao}
+                  {l.statusHttp || 'ERR'} &mdash; {l.acao}
                 </span>
               </li>
             ))}

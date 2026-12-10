@@ -15,6 +15,75 @@ const docTemplate = `{
     "host": "{{.Host}}",
     "basePath": "{{.BasePath}}",
     "paths": {
+        "/analytics/relatorio": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Retorna KPIs de vendas em centavos, receita por canal, série diária e resumo de buscas do tenant. Requer perfil admin.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "analytics"
+                ],
+                "summary": "Gerar relatório executivo consolidado",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Janela de dias para análise (1 a 90, padrão 30)",
+                        "name": "dias",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/internal_analytics.RelatorioExecutivoResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/analytics/tendencias": {
             "get": {
                 "security": [
@@ -97,21 +166,35 @@ const docTemplate = `{
                 }
             }
         },
-        "/auth/me": {
-            "get": {
+        "/auth/alterar-senha": {
+            "post": {
                 "security": [
                     {
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Retorna o tenant_id e a role resolvidos a partir da API Key enviada.",
+                "description": "Valida a senha atual e atualiza o hash bcrypt da senha do usuário logado via JWT (mínimo 8 caracteres).",
+                "consumes": [
+                    "application/json"
+                ],
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
-                    "sistema"
+                    "auth"
                 ],
-                "summary": "Identidade da sessão atual",
+                "summary": "Alterar senha do usuário autenticado",
+                "parameters": [
+                    {
+                        "description": "Senha atual e nova senha",
+                        "name": "dados",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_auth.AlterarSenhaRequest"
+                        }
+                    }
+                ],
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -122,8 +205,314 @@ const docTemplate = `{
                             }
                         }
                     },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
                     "401": {
                         "description": "Unauthorized",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/auth/login": {
+            "post": {
+                "description": "Valida credenciais via bcrypt e emite um JWT HS256 com tenant_id e role. Retorna sempre 401 genérico para evitar enumeração de contas.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Autenticar usuário com e-mail e senha",
+                "parameters": [
+                    {
+                        "description": "E-mail e senha do usuário",
+                        "name": "credenciais",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_auth.LoginRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/internal_auth.LoginResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/auth/me": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Retorna tenant_id, role e, quando autenticado via JWT, id, nome e e-mail do usuário.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Identidade da sessão atual",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/equipe/usuarios": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Retorna todos os usuários cadastrados no tenant do administrador autenticado (sem expor senha_hash). Requer perfil admin.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "equipe"
+                ],
+                "summary": "Listar usuários da equipe do tenant",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/internal_auth.Usuario"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Cadastra um usuário (admin, financeiro ou marketing) com senha em bcrypt isolado no tenant do admin autenticado. Requer perfil admin.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "equipe"
+                ],
+                "summary": "Criar novo usuário na equipe do tenant",
+                "parameters": [
+                    {
+                        "description": "Dados do novo usuário",
+                        "name": "usuario",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_auth.CriarUsuarioRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/internal_auth.Usuario"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/equipe/usuarios/{id}": {
+            "patch": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Ativa/desativa um usuário ou altera seu cargo no tenant atual. Impede o admin de desativar a si mesmo e retorna 404 para usuários de outro tenant.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "equipe"
+                ],
+                "summary": "Atualizar status ou cargo de usuário da equipe",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "ID do usuário",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Campos a atualizar",
+                        "name": "dados",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_auth.AtualizarUsuarioRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/internal_auth.Usuario"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "type": "object",
                             "additionalProperties": {
@@ -161,7 +550,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/main.EventoBuscaRequest"
+                            "$ref": "#/definitions/internal_analytics.EventoBuscaRequest"
                         }
                     }
                 ],
@@ -232,7 +621,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/main.EventoPedidoRequest"
+                            "$ref": "#/definitions/internal_pedidos.EventoPedidoRequest"
                         }
                     }
                 ],
@@ -300,7 +689,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/main.FaturamentoResponse"
+                            "$ref": "#/definitions/internal_pedidos.FaturamentoResponse"
                         }
                     },
                     "401": {
@@ -328,6 +717,61 @@ const docTemplate = `{
                 "responses": {
                     "200": {
                         "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/health/live": {
+            "get": {
+                "description": "Indica se o processo HTTP está vivo (sem depender de I/O externo).",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "sistema"
+                ],
+                "summary": "Liveness probe da API",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/health/ready": {
+            "get": {
+                "description": "Executa PingContext no banco de dados com timeout de 2s; retorna 200 READY ou 503 UNAVAILABLE.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "sistema"
+                ],
+                "summary": "Readiness probe da API",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "type": "object",
                             "additionalProperties": {
@@ -369,7 +813,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/main.PerguntaIARequest"
+                            "$ref": "#/definitions/internal_ia.PerguntaIARequest"
                         }
                     }
                 ],
@@ -444,7 +888,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/main.PerguntaIARequest"
+                            "$ref": "#/definitions/internal_ia.PerguntaIARequest"
                         }
                     }
                 ],
@@ -475,6 +919,452 @@ const docTemplate = `{
                     },
                     "429": {
                         "description": "Too Many Requests",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/integracoes/chaves": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Retorna a chave pública do SDK (tenant_public_key) e o segredo de webhook mascarado para preencher o snippet do painel automaticamente. Requer perfil admin.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "sistema"
+                ],
+                "summary": "Obter chaves de integração do tenant atual",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/internal_auth.IntegracoesChavesResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/integracoes/marketplace/status": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Lista o status de conexão do Mercado Livre e da Shopee para o tenant autenticado (sem expor tokens). Requer perfil admin ou marketing.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "marketplaces"
+                ],
+                "summary": "Status das conexões de marketplaces",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/internal_marketplaces.MarketplaceStatusItem"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/integracoes/marketplace/{provedor}/callback": {
+            "get": {
+                "description": "Valida o state assinado HMAC anti-CSRF, troca o code por tokens via API do marketplace, criptografa em AES-256-GCM e persiste a conexão do tenant.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "marketplaces"
+                ],
+                "summary": "Callback OAuth de marketplace",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Provedor (mercado_livre ou shopee)",
+                        "name": "provedor",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Código de autorização OAuth",
+                        "name": "code",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "State assinado HMAC",
+                        "name": "state",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "ID da loja (Shopee)",
+                        "name": "shop_id",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/integracoes/marketplace/{provedor}/oauth-url": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Gera a URL de autorização OAuth do Mercado Livre ou Shopee com state assinado HMAC anti-CSRF contendo o tenant_id. Requer perfil admin.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "marketplaces"
+                ],
+                "summary": "Gerar URL OAuth de marketplace",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Provedor (mercado_livre ou shopee)",
+                        "name": "provedor",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/integracoes/marketplace/{provedor}/sincronizar": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Busca pedidos recentes da conta conectada (renovando token se expirado) e importa de forma idempotente por (tenant_id, external_id). Requer perfil admin.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "marketplaces"
+                ],
+                "summary": "Sincronizar pedidos recentes do marketplace",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Provedor (mercado_livre ou shopee)",
+                        "name": "provedor",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/marketplace/perguntas": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Retorna as perguntas recebidas (ex.: Mercado Livre) com a sugestão gerada pelo RAG do tenant. Requer perfil admin ou marketing.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "marketplaces"
+                ],
+                "summary": "Listar perguntas de anúncios de marketplaces",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Filtro opcional de status (pendente, respondida, descartada)",
+                        "name": "status",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/internal_marketplaces.MarketplacePergunta"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/marketplace/perguntas/{id}/aprovar": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Envia a resposta final (editável) para a API do Mercado Livre usando o token do tenant e marca a pergunta como respondida. Requer perfil admin ou marketing.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "marketplaces"
+                ],
+                "summary": "Aprovar e enviar resposta de pergunta do Mercado Livre",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "ID interno da pergunta",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Resposta final aprovada",
+                        "name": "resposta",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_marketplaces.AprovarPerguntaRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/internal_marketplaces.MarketplacePergunta"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "type": "object",
                             "additionalProperties": {
@@ -533,7 +1423,7 @@ const docTemplate = `{
                         "schema": {
                             "type": "array",
                             "items": {
-                                "$ref": "#/definitions/main.Pedido"
+                                "$ref": "#/definitions/internal_pedidos.Pedido"
                             }
                         }
                     },
@@ -583,7 +1473,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/main.PlataformaPedidoPayload"
+                            "$ref": "#/definitions/internal_pedidos.PlataformaPedidoPayload"
                         }
                     }
                 ],
@@ -591,7 +1481,7 @@ const docTemplate = `{
                     "201": {
                         "description": "Created",
                         "schema": {
-                            "$ref": "#/definitions/main.ReciboResposta"
+                            "$ref": "#/definitions/internal_pedidos.ReciboResposta"
                         }
                     },
                     "400": {
@@ -614,6 +1504,86 @@ const docTemplate = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/pedidos/importar-csv": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Faz upload de planilha CSV (máx 5 MB, separador ',' ou ';'), converte valores para int64 centavos e importa de forma idempotente por (tenant_id, external_id). Requer perfil admin ou financeiro.",
+                "consumes": [
+                    "multipart/form-data"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "pedidos"
+                ],
+                "summary": "Importar pedidos via CSV (Mercado Livre / Shopee / Outro)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Canal de origem (mercado_livre, shopee, outro)",
+                        "name": "canal",
+                        "in": "formData",
+                        "required": true
+                    },
+                    {
+                        "type": "file",
+                        "description": "Arquivo CSV de pedidos",
+                        "name": "arquivo",
+                        "in": "formData",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/internal_pedidos.ImportarCSVResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "413": {
+                        "description": "Request Entity Too Large",
                         "schema": {
                             "type": "object",
                             "additionalProperties": {
@@ -706,7 +1676,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/main.AtualizarStatusRequest"
+                            "$ref": "#/definitions/internal_pedidos.AtualizarStatusRequest"
                         }
                     }
                 ],
@@ -714,7 +1684,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/main.Pedido"
+                            "$ref": "#/definitions/internal_pedidos.Pedido"
                         }
                     },
                     "400": {
@@ -762,6 +1732,90 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "type": "string"
+                        }
+                    }
+                }
+            }
+        },
+        "/webhooks/marketplace/mercado_livre": {
+            "post": {
+                "description": "Recebe notificações de orders_v2 e questions, resolve o tenant_id pelo user_id (seller_id) cadastrado e processa idempotentemente.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "marketplaces"
+                ],
+                "summary": "Webhook oficial do Mercado Livre",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/webhooks/marketplace/shopee": {
+            "post": {
+                "description": "Valida assinatura HMAC-SHA256 em tempo constante, resolve o tenant_id pelo shop_id cadastrado e importa o pedido idempotentemente.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "marketplaces"
+                ],
+                "summary": "Webhook oficial da Shopee",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Assinatura HMAC-SHA256 da Shopee",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
                         }
                     }
                 }
@@ -830,7 +1884,7 @@ const docTemplate = `{
                     "201": {
                         "description": "Created",
                         "schema": {
-                            "$ref": "#/definitions/main.ReciboResposta"
+                            "$ref": "#/definitions/internal_pedidos.ReciboResposta"
                         }
                     },
                     "400": {
@@ -865,18 +1919,7 @@ const docTemplate = `{
         }
     },
     "definitions": {
-        "main.AtualizarStatusRequest": {
-            "type": "object",
-            "required": [
-                "status"
-            ],
-            "properties": {
-                "status": {
-                    "type": "string"
-                }
-            }
-        },
-        "main.EventoBuscaRequest": {
+        "internal_analytics.EventoBuscaRequest": {
             "type": "object",
             "required": [
                 "termo"
@@ -896,7 +1939,375 @@ const docTemplate = `{
                 }
             }
         },
-        "main.EventoPedidoRequest": {
+        "internal_analytics.RelatorioBuscasResumo": {
+            "type": "object",
+            "properties": {
+                "buscas_sem_resultado": {
+                    "type": "integer"
+                },
+                "taxa_sem_resultado_pct": {
+                    "type": "number"
+                },
+                "top_oportunidades": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/internal_analytics.TendenciaResultado"
+                    }
+                },
+                "top_termos": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/internal_analytics.TendenciaResultado"
+                    }
+                },
+                "total_buscas": {
+                    "type": "integer"
+                }
+            }
+        },
+        "internal_analytics.RelatorioCanalResumo": {
+            "type": "object",
+            "properties": {
+                "canal": {
+                    "type": "string"
+                },
+                "receita_confirmada_centavos": {
+                    "type": "integer"
+                },
+                "ticket_medio_centavos": {
+                    "type": "integer"
+                },
+                "total_pedidos": {
+                    "type": "integer"
+                }
+            }
+        },
+        "internal_analytics.RelatorioExecutivoResponse": {
+            "type": "object",
+            "properties": {
+                "buscas": {
+                    "$ref": "#/definitions/internal_analytics.RelatorioBuscasResumo"
+                },
+                "periodo_dias": {
+                    "type": "integer"
+                },
+                "por_canal": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/internal_analytics.RelatorioCanalResumo"
+                    }
+                },
+                "serie_diaria": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/internal_analytics.RelatorioSerieDiariaItem"
+                    }
+                },
+                "vendas": {
+                    "$ref": "#/definitions/internal_analytics.RelatorioVendasResumo"
+                }
+            }
+        },
+        "internal_analytics.RelatorioSerieDiariaItem": {
+            "type": "object",
+            "properties": {
+                "buscas": {
+                    "type": "integer"
+                },
+                "data": {
+                    "type": "string"
+                },
+                "pedidos": {
+                    "type": "integer"
+                },
+                "receita_centavos": {
+                    "type": "integer"
+                }
+            }
+        },
+        "internal_analytics.RelatorioVendasResumo": {
+            "type": "object",
+            "properties": {
+                "pedidos_cancelados": {
+                    "type": "integer"
+                },
+                "pedidos_pagos": {
+                    "type": "integer"
+                },
+                "pedidos_pendentes": {
+                    "type": "integer"
+                },
+                "receita_confirmada_centavos": {
+                    "type": "integer"
+                },
+                "receita_pendente_centavos": {
+                    "type": "integer"
+                },
+                "ticket_medio_centavos": {
+                    "type": "integer"
+                },
+                "total_pedidos": {
+                    "type": "integer"
+                }
+            }
+        },
+        "internal_analytics.TendenciaResultado": {
+            "type": "object",
+            "properties": {
+                "media_resultados": {
+                    "type": "number"
+                },
+                "termo": {
+                    "type": "string"
+                },
+                "total_buscas": {
+                    "type": "integer"
+                }
+            }
+        },
+        "internal_auth.AlterarSenhaRequest": {
+            "type": "object",
+            "required": [
+                "nova_senha",
+                "senha_atual"
+            ],
+            "properties": {
+                "nova_senha": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "minLength": 8
+                },
+                "senha_atual": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "minLength": 1
+                }
+            }
+        },
+        "internal_auth.AtualizarUsuarioRequest": {
+            "type": "object",
+            "properties": {
+                "ativo": {
+                    "type": "boolean"
+                },
+                "role": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_auth.CriarUsuarioRequest": {
+            "type": "object",
+            "required": [
+                "email",
+                "nome",
+                "role",
+                "senha"
+            ],
+            "properties": {
+                "email": {
+                    "type": "string",
+                    "maxLength": 255
+                },
+                "nome": {
+                    "type": "string",
+                    "maxLength": 120
+                },
+                "role": {
+                    "type": "string"
+                },
+                "senha": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "minLength": 8
+                }
+            }
+        },
+        "internal_auth.IntegracoesChavesResponse": {
+            "type": "object",
+            "properties": {
+                "tenant_id": {
+                    "type": "string"
+                },
+                "tenant_public_key": {
+                    "type": "string"
+                },
+                "webhook_secret_configurado": {
+                    "type": "boolean"
+                },
+                "webhook_secret_mascarado": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_auth.LoginRequest": {
+            "type": "object",
+            "required": [
+                "email",
+                "senha"
+            ],
+            "properties": {
+                "email": {
+                    "type": "string",
+                    "maxLength": 255
+                },
+                "senha": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "minLength": 1
+                }
+            }
+        },
+        "internal_auth.LoginResponse": {
+            "type": "object",
+            "properties": {
+                "expires_in": {
+                    "type": "integer"
+                },
+                "token": {
+                    "type": "string"
+                },
+                "usuario": {
+                    "$ref": "#/definitions/internal_auth.UsuarioPublico"
+                }
+            }
+        },
+        "internal_auth.Usuario": {
+            "type": "object",
+            "properties": {
+                "ativo": {
+                    "type": "boolean"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "email": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "nome": {
+                    "type": "string"
+                },
+                "role": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_auth.UsuarioPublico": {
+            "type": "object",
+            "properties": {
+                "email": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "nome": {
+                    "type": "string"
+                },
+                "role": {
+                    "type": "string"
+                },
+                "tenant_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_ia.PerguntaIARequest": {
+            "type": "object",
+            "required": [
+                "pergunta"
+            ],
+            "properties": {
+                "pergunta": {
+                    "type": "string",
+                    "maxLength": 1000
+                },
+                "session_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_marketplaces.AprovarPerguntaRequest": {
+            "type": "object",
+            "required": [
+                "resposta_final"
+            ],
+            "properties": {
+                "resposta_final": {
+                    "type": "string",
+                    "maxLength": 2000
+                }
+            }
+        },
+        "internal_marketplaces.MarketplacePergunta": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "external_question_id": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "item_id": {
+                    "type": "string"
+                },
+                "pergunta": {
+                    "type": "string"
+                },
+                "provedor": {
+                    "type": "string"
+                },
+                "respondida_em": {
+                    "type": "string"
+                },
+                "resposta_final": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "sugestao_ia": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_marketplaces.MarketplaceStatusItem": {
+            "type": "object",
+            "properties": {
+                "conectado": {
+                    "type": "boolean"
+                },
+                "expires_at": {
+                    "type": "string"
+                },
+                "provedor": {
+                    "type": "string"
+                },
+                "seller_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_pedidos.AtualizarStatusRequest": {
+            "type": "object",
+            "required": [
+                "status"
+            ],
+            "properties": {
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_pedidos.EventoPedidoRequest": {
             "type": "object",
             "required": [
                 "cliente",
@@ -928,7 +2339,7 @@ const docTemplate = `{
                 }
             }
         },
-        "main.FaturamentoResponse": {
+        "internal_pedidos.FaturamentoResponse": {
             "type": "object",
             "properties": {
                 "total_faturado": {
@@ -939,7 +2350,35 @@ const docTemplate = `{
                 }
             }
         },
-        "main.Item": {
+        "internal_pedidos.ImportarCSVErroItem": {
+            "type": "object",
+            "properties": {
+                "linha": {
+                    "type": "integer"
+                },
+                "motivo": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_pedidos.ImportarCSVResponse": {
+            "type": "object",
+            "properties": {
+                "duplicados": {
+                    "type": "integer"
+                },
+                "erros": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/internal_pedidos.ImportarCSVErroItem"
+                    }
+                },
+                "importados": {
+                    "type": "integer"
+                }
+            }
+        },
+        "internal_pedidos.Item": {
             "type": "object",
             "required": [
                 "nome",
@@ -954,14 +2393,20 @@ const docTemplate = `{
                 }
             }
         },
-        "main.Pedido": {
+        "internal_pedidos.Pedido": {
             "type": "object",
             "required": [
                 "cliente",
                 "items"
             ],
             "properties": {
+                "canal": {
+                    "type": "string"
+                },
                 "cliente": {
+                    "type": "string"
+                },
+                "created_at": {
                     "type": "string"
                 },
                 "external_id": {
@@ -970,7 +2415,7 @@ const docTemplate = `{
                 "items": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/main.Item"
+                        "$ref": "#/definitions/internal_pedidos.Item"
                     }
                 },
                 "pedido_id": {
@@ -981,21 +2426,7 @@ const docTemplate = `{
                 }
             }
         },
-        "main.PerguntaIARequest": {
-            "type": "object",
-            "required": [
-                "pergunta"
-            ],
-            "properties": {
-                "pergunta": {
-                    "type": "string"
-                },
-                "session_id": {
-                    "type": "string"
-                }
-            }
-        },
-        "main.PlataformaItemPayload": {
+        "internal_pedidos.PlataformaItemPayload": {
             "type": "object",
             "required": [
                 "nome",
@@ -1010,7 +2441,7 @@ const docTemplate = `{
                 }
             }
         },
-        "main.PlataformaPedidoPayload": {
+        "internal_pedidos.PlataformaPedidoPayload": {
             "type": "object",
             "required": [
                 "cliente",
@@ -1027,7 +2458,7 @@ const docTemplate = `{
                     "type": "array",
                     "minItems": 1,
                     "items": {
-                        "$ref": "#/definitions/main.PlataformaItemPayload"
+                        "$ref": "#/definitions/internal_pedidos.PlataformaItemPayload"
                     }
                 },
                 "pedido_id": {
@@ -1035,7 +2466,7 @@ const docTemplate = `{
                 }
             }
         },
-        "main.ReciboResposta": {
+        "internal_pedidos.ReciboResposta": {
             "type": "object",
             "properties": {
                 "frete": {

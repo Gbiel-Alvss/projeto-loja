@@ -36,6 +36,9 @@ jobs:
       - name: Go Test (with Race Detector)
         run: go test -v -race -count=1 ./...
 
+      - name: Vulnerability Check (govulncheck)
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
   python-etl:
     name: Python ETL/RAG (py_compile, unittest)
     runs-on: ubuntu-latest
@@ -84,3 +87,32 @@ jobs:
 
       - name: Build production bundle
         run: npm run build
+
+      - name: Security Audit (npm audit)
+        run: npm audit --omit=dev --audit-level=high
+
+  landing-page:
+    name: Landing Page (tsc, vite build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: landing
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: landing/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build production bundle
+        run: npm run build
+
+      - name: Security Audit (npm audit)
+        run: npm audit --omit=dev --audit-level=high

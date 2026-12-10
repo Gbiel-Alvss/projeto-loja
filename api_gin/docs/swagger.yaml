@@ -1,13 +1,6 @@
 basePath: /
 definitions:
-  main.AtualizarStatusRequest:
-    properties:
-      status:
-        type: string
-    required:
-    - status
-    type: object
-  main.EventoBuscaRequest:
+  internal_analytics.EventoBuscaRequest:
     properties:
       categoria:
         maxLength: 100
@@ -21,7 +14,252 @@ definitions:
     required:
     - termo
     type: object
-  main.EventoPedidoRequest:
+  internal_analytics.RelatorioBuscasResumo:
+    properties:
+      buscas_sem_resultado:
+        type: integer
+      taxa_sem_resultado_pct:
+        type: number
+      top_oportunidades:
+        items:
+          $ref: '#/definitions/internal_analytics.TendenciaResultado'
+        type: array
+      top_termos:
+        items:
+          $ref: '#/definitions/internal_analytics.TendenciaResultado'
+        type: array
+      total_buscas:
+        type: integer
+    type: object
+  internal_analytics.RelatorioCanalResumo:
+    properties:
+      canal:
+        type: string
+      receita_confirmada_centavos:
+        type: integer
+      ticket_medio_centavos:
+        type: integer
+      total_pedidos:
+        type: integer
+    type: object
+  internal_analytics.RelatorioExecutivoResponse:
+    properties:
+      buscas:
+        $ref: '#/definitions/internal_analytics.RelatorioBuscasResumo'
+      periodo_dias:
+        type: integer
+      por_canal:
+        items:
+          $ref: '#/definitions/internal_analytics.RelatorioCanalResumo'
+        type: array
+      serie_diaria:
+        items:
+          $ref: '#/definitions/internal_analytics.RelatorioSerieDiariaItem'
+        type: array
+      vendas:
+        $ref: '#/definitions/internal_analytics.RelatorioVendasResumo'
+    type: object
+  internal_analytics.RelatorioSerieDiariaItem:
+    properties:
+      buscas:
+        type: integer
+      data:
+        type: string
+      pedidos:
+        type: integer
+      receita_centavos:
+        type: integer
+    type: object
+  internal_analytics.RelatorioVendasResumo:
+    properties:
+      pedidos_cancelados:
+        type: integer
+      pedidos_pagos:
+        type: integer
+      pedidos_pendentes:
+        type: integer
+      receita_confirmada_centavos:
+        type: integer
+      receita_pendente_centavos:
+        type: integer
+      ticket_medio_centavos:
+        type: integer
+      total_pedidos:
+        type: integer
+    type: object
+  internal_analytics.TendenciaResultado:
+    properties:
+      media_resultados:
+        type: number
+      termo:
+        type: string
+      total_buscas:
+        type: integer
+    type: object
+  internal_auth.AlterarSenhaRequest:
+    properties:
+      nova_senha:
+        maxLength: 200
+        minLength: 8
+        type: string
+      senha_atual:
+        maxLength: 200
+        minLength: 1
+        type: string
+    required:
+    - nova_senha
+    - senha_atual
+    type: object
+  internal_auth.AtualizarUsuarioRequest:
+    properties:
+      ativo:
+        type: boolean
+      role:
+        type: string
+    type: object
+  internal_auth.CriarUsuarioRequest:
+    properties:
+      email:
+        maxLength: 255
+        type: string
+      nome:
+        maxLength: 120
+        type: string
+      role:
+        type: string
+      senha:
+        maxLength: 200
+        minLength: 8
+        type: string
+    required:
+    - email
+    - nome
+    - role
+    - senha
+    type: object
+  internal_auth.IntegracoesChavesResponse:
+    properties:
+      tenant_id:
+        type: string
+      tenant_public_key:
+        type: string
+      webhook_secret_configurado:
+        type: boolean
+      webhook_secret_mascarado:
+        type: string
+    type: object
+  internal_auth.LoginRequest:
+    properties:
+      email:
+        maxLength: 255
+        type: string
+      senha:
+        maxLength: 200
+        minLength: 1
+        type: string
+    required:
+    - email
+    - senha
+    type: object
+  internal_auth.LoginResponse:
+    properties:
+      expires_in:
+        type: integer
+      token:
+        type: string
+      usuario:
+        $ref: '#/definitions/internal_auth.UsuarioPublico'
+    type: object
+  internal_auth.Usuario:
+    properties:
+      ativo:
+        type: boolean
+      created_at:
+        type: string
+      email:
+        type: string
+      id:
+        type: integer
+      nome:
+        type: string
+      role:
+        type: string
+      updated_at:
+        type: string
+    type: object
+  internal_auth.UsuarioPublico:
+    properties:
+      email:
+        type: string
+      id:
+        type: integer
+      nome:
+        type: string
+      role:
+        type: string
+      tenant_id:
+        type: string
+    type: object
+  internal_ia.PerguntaIARequest:
+    properties:
+      pergunta:
+        maxLength: 1000
+        type: string
+      session_id:
+        type: string
+    required:
+    - pergunta
+    type: object
+  internal_marketplaces.AprovarPerguntaRequest:
+    properties:
+      resposta_final:
+        maxLength: 2000
+        type: string
+    required:
+    - resposta_final
+    type: object
+  internal_marketplaces.MarketplacePergunta:
+    properties:
+      created_at:
+        type: string
+      external_question_id:
+        type: string
+      id:
+        type: integer
+      item_id:
+        type: string
+      pergunta:
+        type: string
+      provedor:
+        type: string
+      respondida_em:
+        type: string
+      resposta_final:
+        type: string
+      status:
+        type: string
+      sugestao_ia:
+        type: string
+    type: object
+  internal_marketplaces.MarketplaceStatusItem:
+    properties:
+      conectado:
+        type: boolean
+      expires_at:
+        type: string
+      provedor:
+        type: string
+      seller_id:
+        type: string
+    type: object
+  internal_pedidos.AtualizarStatusRequest:
+    properties:
+      status:
+        type: string
+    required:
+    - status
+    type: object
+  internal_pedidos.EventoPedidoRequest:
     properties:
       cliente:
         maxLength: 150
@@ -45,14 +283,32 @@ definitions:
     - quantidade
     - valor_centavos
     type: object
-  main.FaturamentoResponse:
+  internal_pedidos.FaturamentoResponse:
     properties:
       total_faturado:
         type: integer
       total_pedidos:
         type: integer
     type: object
-  main.Item:
+  internal_pedidos.ImportarCSVErroItem:
+    properties:
+      linha:
+        type: integer
+      motivo:
+        type: string
+    type: object
+  internal_pedidos.ImportarCSVResponse:
+    properties:
+      duplicados:
+        type: integer
+      erros:
+        items:
+          $ref: '#/definitions/internal_pedidos.ImportarCSVErroItem'
+        type: array
+      importados:
+        type: integer
+    type: object
+  internal_pedidos.Item:
     properties:
       nome:
         type: string
@@ -62,15 +318,19 @@ definitions:
     - nome
     - preco
     type: object
-  main.Pedido:
+  internal_pedidos.Pedido:
     properties:
+      canal:
+        type: string
       cliente:
+        type: string
+      created_at:
         type: string
       external_id:
         type: string
       items:
         items:
-          $ref: '#/definitions/main.Item'
+          $ref: '#/definitions/internal_pedidos.Item'
         type: array
       pedido_id:
         type: integer
@@ -80,16 +340,7 @@ definitions:
     - cliente
     - items
     type: object
-  main.PerguntaIARequest:
-    properties:
-      pergunta:
-        type: string
-      session_id:
-        type: string
-    required:
-    - pergunta
-    type: object
-  main.PlataformaItemPayload:
+  internal_pedidos.PlataformaItemPayload:
     properties:
       nome:
         type: string
@@ -99,7 +350,7 @@ definitions:
     - nome
     - preco
     type: object
-  main.PlataformaPedidoPayload:
+  internal_pedidos.PlataformaPedidoPayload:
     properties:
       cliente:
         type: string
@@ -107,7 +358,7 @@ definitions:
         type: string
       items:
         items:
-          $ref: '#/definitions/main.PlataformaItemPayload'
+          $ref: '#/definitions/internal_pedidos.PlataformaItemPayload'
         minItems: 1
         type: array
       pedido_id:
@@ -116,7 +367,7 @@ definitions:
     - cliente
     - items
     type: object
-  main.ReciboResposta:
+  internal_pedidos.ReciboResposta:
     properties:
       frete:
         type: integer
@@ -136,6 +387,51 @@ info:
   title: API da Loja & Agente IA
   version: "1.0"
 paths:
+  /analytics/relatorio:
+    get:
+      description: Retorna KPIs de vendas em centavos, receita por canal, série diária
+        e resumo de buscas do tenant. Requer perfil admin.
+      parameters:
+      - description: Janela de dias para análise (1 a 90, padrão 30)
+        in: query
+        name: dias
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/internal_analytics.RelatorioExecutivoResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Gerar relatório executivo consolidado
+      tags:
+      - analytics
   /analytics/tendencias:
     get:
       description: Retorna os termos mais buscados no período informado. Requer perfil
@@ -190,14 +486,30 @@ paths:
       summary: Consultar tendências de busca
       tags:
       - analytics
-  /auth/me:
-    get:
-      description: Retorna o tenant_id e a role resolvidos a partir da API Key enviada.
+  /auth/alterar-senha:
+    post:
+      consumes:
+      - application/json
+      description: Valida a senha atual e atualiza o hash bcrypt da senha do usuário
+        logado via JWT (mínimo 8 caracteres).
+      parameters:
+      - description: Senha atual e nova senha
+        in: body
+        name: dados
+        required: true
+        schema:
+          $ref: '#/definitions/internal_auth.AlterarSenhaRequest'
       produces:
       - application/json
       responses:
         "200":
           description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "400":
+          description: Bad Request
           schema:
             additionalProperties:
               type: string
@@ -210,9 +522,206 @@ paths:
             type: object
       security:
       - ApiKeyAuth: []
+      summary: Alterar senha do usuário autenticado
+      tags:
+      - auth
+  /auth/login:
+    post:
+      consumes:
+      - application/json
+      description: Valida credenciais via bcrypt e emite um JWT HS256 com tenant_id
+        e role. Retorna sempre 401 genérico para evitar enumeração de contas.
+      parameters:
+      - description: E-mail e senha do usuário
+        in: body
+        name: credenciais
+        required: true
+        schema:
+          $ref: '#/definitions/internal_auth.LoginRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/internal_auth.LoginResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "429":
+          description: Too Many Requests
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Autenticar usuário com e-mail e senha
+      tags:
+      - auth
+  /auth/me:
+    get:
+      description: Retorna tenant_id, role e, quando autenticado via JWT, id, nome
+        e e-mail do usuário.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - ApiKeyAuth: []
       summary: Identidade da sessão atual
       tags:
-      - sistema
+      - auth
+  /equipe/usuarios:
+    get:
+      description: Retorna todos os usuários cadastrados no tenant do administrador
+        autenticado (sem expor senha_hash). Requer perfil admin.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/internal_auth.Usuario'
+            type: array
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Listar usuários da equipe do tenant
+      tags:
+      - equipe
+    post:
+      consumes:
+      - application/json
+      description: Cadastra um usuário (admin, financeiro ou marketing) com senha
+        em bcrypt isolado no tenant do admin autenticado. Requer perfil admin.
+      parameters:
+      - description: Dados do novo usuário
+        in: body
+        name: usuario
+        required: true
+        schema:
+          $ref: '#/definitions/internal_auth.CriarUsuarioRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/internal_auth.Usuario'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Criar novo usuário na equipe do tenant
+      tags:
+      - equipe
+  /equipe/usuarios/{id}:
+    patch:
+      consumes:
+      - application/json
+      description: Ativa/desativa um usuário ou altera seu cargo no tenant atual.
+        Impede o admin de desativar a si mesmo e retorna 404 para usuários de outro
+        tenant.
+      parameters:
+      - description: ID do usuário
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Campos a atualizar
+        in: body
+        name: dados
+        required: true
+        schema:
+          $ref: '#/definitions/internal_auth.AtualizarUsuarioRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/internal_auth.Usuario'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Atualizar status ou cargo de usuário da equipe
+      tags:
+      - equipe
   /eventos/busca:
     post:
       consumes:
@@ -230,7 +739,7 @@ paths:
         name: evento
         required: true
         schema:
-          $ref: '#/definitions/main.EventoBuscaRequest'
+          $ref: '#/definitions/internal_analytics.EventoBuscaRequest'
       produces:
       - application/json
       responses:
@@ -279,7 +788,7 @@ paths:
         name: evento
         required: true
         schema:
-          $ref: '#/definitions/main.EventoPedidoRequest'
+          $ref: '#/definitions/internal_pedidos.EventoPedidoRequest'
       produces:
       - application/json
       responses:
@@ -324,7 +833,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/main.FaturamentoResponse'
+            $ref: '#/definitions/internal_pedidos.FaturamentoResponse'
         "401":
           description: Unauthorized
           schema:
@@ -351,6 +860,43 @@ paths:
       summary: Health check da API
       tags:
       - sistema
+  /health/live:
+    get:
+      description: Indica se o processo HTTP está vivo (sem depender de I/O externo).
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Liveness probe da API
+      tags:
+      - sistema
+  /health/ready:
+    get:
+      description: Executa PingContext no banco de dados com timeout de 2s; retorna
+        200 READY ou 503 UNAVAILABLE.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "503":
+          description: Service Unavailable
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Readiness probe da API
+      tags:
+      - sistema
   /ia/perguntar:
     post:
       consumes:
@@ -367,7 +913,7 @@ paths:
         name: pergunta
         required: true
         schema:
-          $ref: '#/definitions/main.PerguntaIARequest'
+          $ref: '#/definitions/internal_ia.PerguntaIARequest'
       produces:
       - application/json
       responses:
@@ -417,7 +963,7 @@ paths:
         name: pergunta
         required: true
         schema:
-          $ref: '#/definitions/main.PerguntaIARequest'
+          $ref: '#/definitions/internal_ia.PerguntaIARequest'
       produces:
       - text/event-stream
       responses:
@@ -448,6 +994,305 @@ paths:
       summary: Perguntar ao agente de IA com streaming SSE
       tags:
       - ia
+  /integracoes/chaves:
+    get:
+      description: Retorna a chave pública do SDK (tenant_public_key) e o segredo
+        de webhook mascarado para preencher o snippet do painel automaticamente. Requer
+        perfil admin.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/internal_auth.IntegracoesChavesResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Obter chaves de integração do tenant atual
+      tags:
+      - sistema
+  /integracoes/marketplace/{provedor}/callback:
+    get:
+      description: Valida o state assinado HMAC anti-CSRF, troca o code por tokens
+        via API do marketplace, criptografa em AES-256-GCM e persiste a conexão do
+        tenant.
+      parameters:
+      - description: Provedor (mercado_livre ou shopee)
+        in: path
+        name: provedor
+        required: true
+        type: string
+      - description: Código de autorização OAuth
+        in: query
+        name: code
+        required: true
+        type: string
+      - description: State assinado HMAC
+        in: query
+        name: state
+        required: true
+        type: string
+      - description: ID da loja (Shopee)
+        in: query
+        name: shop_id
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "502":
+          description: Bad Gateway
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Callback OAuth de marketplace
+      tags:
+      - marketplaces
+  /integracoes/marketplace/{provedor}/oauth-url:
+    get:
+      description: Gera a URL de autorização OAuth do Mercado Livre ou Shopee com
+        state assinado HMAC anti-CSRF contendo o tenant_id. Requer perfil admin.
+      parameters:
+      - description: Provedor (mercado_livre ou shopee)
+        in: path
+        name: provedor
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Gerar URL OAuth de marketplace
+      tags:
+      - marketplaces
+  /integracoes/marketplace/{provedor}/sincronizar:
+    post:
+      description: Busca pedidos recentes da conta conectada (renovando token se expirado)
+        e importa de forma idempotente por (tenant_id, external_id). Requer perfil
+        admin.
+      parameters:
+      - description: Provedor (mercado_livre ou shopee)
+        in: path
+        name: provedor
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Sincronizar pedidos recentes do marketplace
+      tags:
+      - marketplaces
+  /integracoes/marketplace/status:
+    get:
+      description: Lista o status de conexão do Mercado Livre e da Shopee para o tenant
+        autenticado (sem expor tokens). Requer perfil admin ou marketing.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/internal_marketplaces.MarketplaceStatusItem'
+            type: array
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Status das conexões de marketplaces
+      tags:
+      - marketplaces
+  /marketplace/perguntas:
+    get:
+      description: 'Retorna as perguntas recebidas (ex.: Mercado Livre) com a sugestão
+        gerada pelo RAG do tenant. Requer perfil admin ou marketing.'
+      parameters:
+      - description: Filtro opcional de status (pendente, respondida, descartada)
+        in: query
+        name: status
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/internal_marketplaces.MarketplacePergunta'
+            type: array
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Listar perguntas de anúncios de marketplaces
+      tags:
+      - marketplaces
+  /marketplace/perguntas/{id}/aprovar:
+    post:
+      consumes:
+      - application/json
+      description: Envia a resposta final (editável) para a API do Mercado Livre usando
+        o token do tenant e marca a pergunta como respondida. Requer perfil admin
+        ou marketing.
+      parameters:
+      - description: ID interno da pergunta
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Resposta final aprovada
+        in: body
+        name: resposta
+        required: true
+        schema:
+          $ref: '#/definitions/internal_marketplaces.AprovarPerguntaRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/internal_marketplaces.MarketplacePergunta'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Aprovar e enviar resposta de pergunta do Mercado Livre
+      tags:
+      - marketplaces
   /pedidos:
     get:
       description: Lista pedidos paginados/filtrados ou busca um pedido específico
@@ -481,7 +1326,7 @@ paths:
           description: OK
           schema:
             items:
-              $ref: '#/definitions/main.Pedido'
+              $ref: '#/definitions/internal_pedidos.Pedido'
             type: array
         "400":
           description: Bad Request
@@ -514,14 +1359,14 @@ paths:
         name: pedido
         required: true
         schema:
-          $ref: '#/definitions/main.PlataformaPedidoPayload'
+          $ref: '#/definitions/internal_pedidos.PlataformaPedidoPayload'
       produces:
       - application/json
       responses:
         "201":
           description: Created
           schema:
-            $ref: '#/definitions/main.ReciboResposta'
+            $ref: '#/definitions/internal_pedidos.ReciboResposta'
         "400":
           description: Bad Request
           schema:
@@ -596,14 +1441,14 @@ paths:
         name: status
         required: true
         schema:
-          $ref: '#/definitions/main.AtualizarStatusRequest'
+          $ref: '#/definitions/internal_pedidos.AtualizarStatusRequest'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/main.Pedido'
+            $ref: '#/definitions/internal_pedidos.Pedido'
         "400":
           description: Bad Request
           schema:
@@ -625,6 +1470,60 @@ paths:
       summary: Atualizar status do pedido
       tags:
       - pedidos
+  /pedidos/importar-csv:
+    post:
+      consumes:
+      - multipart/form-data
+      description: Faz upload de planilha CSV (máx 5 MB, separador ',' ou ';'), converte
+        valores para int64 centavos e importa de forma idempotente por (tenant_id,
+        external_id). Requer perfil admin ou financeiro.
+      parameters:
+      - description: Canal de origem (mercado_livre, shopee, outro)
+        in: formData
+        name: canal
+        required: true
+        type: string
+      - description: Arquivo CSV de pedidos
+        in: formData
+        name: arquivo
+        required: true
+        type: file
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/internal_pedidos.ImportarCSVResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "413":
+          description: Request Entity Too Large
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Importar pedidos via CSV (Mercado Livre / Shopee / Outro)
+      tags:
+      - pedidos
   /sdk/loja-tracker.js:
     get:
       description: Retorna o snippet JavaScript loja-tracker.js embutido via go:embed
@@ -639,6 +1538,64 @@ paths:
       summary: Servir SDK JS único da loja (Buscas + Pedidos)
       tags:
       - sdk
+  /webhooks/marketplace/mercado_livre:
+    post:
+      consumes:
+      - application/json
+      description: Recebe notificações de orders_v2 e questions, resolve o tenant_id
+        pelo user_id (seller_id) cadastrado e processa idempotentemente.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Webhook oficial do Mercado Livre
+      tags:
+      - marketplaces
+  /webhooks/marketplace/shopee:
+    post:
+      consumes:
+      - application/json
+      description: Valida assinatura HMAC-SHA256 em tempo constante, resolve o tenant_id
+        pelo shop_id cadastrado e importa o pedido idempotentemente.
+      parameters:
+      - description: Assinatura HMAC-SHA256 da Shopee
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Webhook oficial da Shopee
+      tags:
+      - marketplaces
   /webhooks/pedidos/{provedor}:
     post:
       consumes:
@@ -684,7 +1641,7 @@ paths:
         "201":
           description: Created
           schema:
-            $ref: '#/definitions/main.ReciboResposta'
+            $ref: '#/definitions/internal_pedidos.ReciboResposta'
         "400":
           description: Bad Request
           schema:

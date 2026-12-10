@@ -1,39 +1,46 @@
 # AGENTS.md — Guia de Engenharia do `projeto_loja`
 
 ## Visão Geral
-Plataforma multi-tenant de gestão de pedidos, analytics de busca e assistente de IA (Tool Calling + RAG híbrido + MCP) composta por:
-- `api_gin/`: API REST e servidor MCP em Go (Gin, GORM, PostgreSQL/pgvector, Swagger).
+Plataforma multi-tenant de gestão de pedidos, analytics de busca, conectores oficiais de marketplaces e assistente de IA (Tool Calling + RAG híbrido + MCP) composta por:
+- `api_gin/`: Monólito Modular (Hexagonal Leve) em Go (`cmd/api/` + `internal/`), usando Gin, GORM, PostgreSQL/pgvector, SSE e Swagger.
+- `web/`: Painel operacional Dark Pro em React + Vite + TypeScript + Tailwind CSS (`lucide-react`, `framer-motion`).
+- `landing/`: Landing page institucional comercial B2B em React + Vite + TypeScript + Tailwind CSS.
 - `etl_rag/`: Pipeline ETL e busca híbrida (vetorial + FTS) em Python 3.12+.
-- `specs/`: Especificações técnicas das features (`002-tendencias-busca.md`, `003-multi-tenancy.md`).
-- `.github/workflows/ci.yml`: Pipeline de CI (`go vet`, `go build`, `go test -race`, `py_compile`).
+- `specs/`: Especificações técnicas das features (`002` até `011-monolito-modular-producao.md`).
+- `.github/workflows/ci.yml`: Pipeline de CI (`go vet`, `go build`, `govulncheck`, `go test -race`, `web`, `landing`, `py_compile`, `unittest`).
 
 ## Estrutura de Arquivos
-### `api_gin/`
-- `main.go`: Bootstrap, injeção de dependências, rotas HTTP (`:8080`), servidor MCP (`:8081`) e graceful shutdown (drena `BuscaWorker` antes de fechar o banco).
-- `config.go`: Carregamento de variáveis de ambiente (`API_AUTH_KEYS` no formato `chave:tenant_id:role`, `TENANT_PUBLIC_KEY` / `TENANT_PUBLIC_KEYS`, `GEMINI_API_KEY`, `DATABASE_URL`).
-- `tenant.go`: `AuthIdentity`, `defaultTenantID`, `ErrTenantObrigatorio`, `contextoComTenantID`, `tenantIDDoContexto` e `exigirTenantID`.
-- `models.go`: Structs de domínio e HTTP (`Tenant`, `Pedido`, `EventoBusca`, `EventoBuscaRequest`, `TendenciaResultado`), com `TenantID` marcado como `json:"-"` nas structs de entrada/saída HTTP e valores monetários em `int64` (centavos).
-- `repository.go`: Persistência GORM/SQL com `exigirTenantID(ctx)` obrigatório antes de qualquer SQL e filtro explícito por `tenant_id` em pedidos, outbox, sessões, RAG/FTS e tendências.
-- `service.go`: Regras de negócio e `faturamentoCache` isolado por `tenant_id` (`map[string]FaturamentoResponse`).
-- `handlers.go`: Handlers Gin, `authRBACMiddleware`, `tenantKeyMiddleware` (validação em tempo constante de `X-Tenant-Key`) e `rateLimitMiddleware` (isolado por `tenant_id + IP`).
-- `busca_worker.go`: Worker assíncrono em canal com buffer; descarta eventos sem `TenantID` com `slog.Warn` e preserva `TenantID` no flush em lote.
-- `ai_client.go`: Cliente OpenAI-compatible para `gemini-3.8-flash`, preservando `extra_content` (`thought_signature`) em chamadas multi-turno.
-- `agent.go`: Orquestração do agente IA, `SemanticCache` indexado por `TenantID + SessionID + embedding` (`LimparTenant`) e tools lendo `tenant_id` apenas do `context.Context`.
-- `mcp_server.go`: Servidor MCP SSE/HTTP (`:8081`) usando `server.WithSSEContextFunc` para extrair `tenant_id` da API Key HTTP.
-- `migrations/`: Migrations SQL (`0001_initial_schema` até `0006_multi_tenancy`, criando tabela `tenants` com tenant `'default'`, `tenant_id` nas tabelas de negócio e índices compostos com `tenant_id` primeiro).
-- `docs/`: Documentação Swagger/OpenAPI gerada (`docs.go`, `swagger.json`, `swagger.yaml`).
-- `*_test.go`: Suíte unitária e de integração em SQLite `:memory:`, incluindo `multi_tenant_test.go`, `busca_worker_test.go`, `busca_repository_test.go`, `busca_handlers_test.go` e `agent_test.go`.
+### `api_gin/` (Monólito Modular — DAG Acíclico)
+- `cmd/api/main.go`: Bootstrap mínimo com anotações Swagger chamando `internal/app.Run()`.
+- `migrations/`: Migrations SQL (`0001_initial_schema` até `0010_usuarios`) embutidas via `embed.go` (`migrations.FS`).
+- `sdk/`: Snippet JavaScript `loja-tracker.js` embutido via `embed.go` (`sdk.TrackerJS`).
+- `docs/`: Documentação Swagger/OpenAPI gerada (`swag init -g cmd/api/main.go -o docs --parseDependency --parseInternal`).
+- `internal/platform/`: Base transversal (nunca importa módulos de domínio):
+  - `config/`: `LoadConfig`, pool vars (`DB_MAX_OPEN_CONNS`, `DB_MAX_IDLE_CONNS`, `DB_CONN_MAX_LIFETIME_MINUTES`), `LLM_FALLBACK_MODEL` e `ValidateRelease()` (*fail-fast* em `GIN_MODE=release` exigindo `JWT_SECRET >= 32` chars e `APP_ENCRYPTION_KEY` válida).
+  - `tenant/`: `AuthIdentity`, `DefaultTenantID`, `ErrTenantObrigatorio`, `ContextoComTenantID`, `TenantIDDoContexto`, `ExigirTenantID`.
+  - `database/`: `IniciarBanco` com pool configurado (`SetMaxOpenConns`/`SetMaxIdleConns`/`SetConnMaxLifetime`), `PingContext`, `AplicarMigracoes`, `ReverterUltimaMigracao` e `FecharBanco`.
+  - `crypto/`: `EncryptToken`/`DecryptToken` (AES-256-GCM) e `DecodificarChaveAES`.
+  - `metrics/`: Contadores `sync/atomic` e histogramas Prometheus (`/metrics`).
+  - `httpx/`: `SecurityHeadersMiddleware`, `CORSMiddleware`, `MaxBodyBytesMiddleware`, `RequestLoggerMiddleware`, `RateLimiter` (isolado por `tenant_id + IP` com eviction por TTL) e `PostJSONComRetry`.
+- `internal/auth/`: `Usuario`, login JWT HS256 (`POST /auth/login`), `bcrypt`, troca de senha, gestão de equipe (`/equipe/usuarios`), `/integracoes/chaves`, `RBACMiddleware`, `TenantKeyMiddleware` e `RequireRoles`.
+- `internal/outbox/`: `OutboxEvent`, `RegistrarEventoTx`, `Repository` e `Worker` assíncrono com retries e métricas.
+- `internal/pedidos/`: CRUD de pedidos, `faturamentoCache` isolado por tenant, Webhooks HMAC (`generic`/`shopify`/`woocommerce`), importação CSV (5 MB, int64 centavos) e captura via SDK (`/eventos/pedido`).
+- `internal/analytics/`: `BuscaWorker` assíncrono em canal com buffer, tendências de busca (`/analytics/tendencias`) e Relatório Executivo consolidado (`/analytics/relatorio`).
+- `internal/marketplaces/`: OAuth anti-CSRF (Mercado Livre e Shopee), webhooks oficiais e perguntas de anúncios ML — depende apenas das interfaces `PedidoIngestor` e `SugestorPerguntaIA`.
+- `internal/ia/`: `ai_client.go` (preserva `extra_content`/`thought_signature` e faz *fail-fast* sem backoff em `429` com `GenerateRequestsPerDay`/`PerDay` pulando para `LLM_FALLBACK_MODEL`), `agent.go` + `SemanticCache` isolado por tenant, RAG híbrido (`rag.go`), servidor MCP (`:8081`, `mcp.go`) e handlers SSE (`handler.go`) — depende apenas da porta `LojaToolsPort` (nunca importa `gorm.DB`).
+- `internal/app/`: *Composition Root* (`app.go`, `adapters.go`) conectando todos os módulos, expondo `/health`, `/health/live` e `/health/ready` (`PingContext` 2s), orquestrando graceful shutdown (`HTTP -> MCP -> BuscaWorker + OutboxWorker -> PostgreSQL`) e abrigando a suíte de testes HTTP/E2E e `integration_postgres_test.go` (`//go:build integration`).
 
 ### `etl_rag/`
 - `chunker.py`: Extração de PDF/MD/TXT, chunking com overlap, `--tenant-id` obrigatório e idempotência via `SHA-256(tenant_id:texto)`.
 - `buscador.py`: Busca híbrida (`pgvector` com `gemini-embedding-001` de 3072 dimensões + FTS) filtrada estritamente por `--tenant-id`.
-- `testes_vetor.py` e `avaliar_rag.py`: Scripts auxiliares de verificação e avaliação do RAG.
+- `testes_vetor.py`, `avaliar_rag.py` e `golden_dataset.json`: Scripts e dataset de avaliação do RAG.
 - `test_rag.py`: Testes unitários em `unittest` incluindo isolamento multi-tenant.
 
 ## Convenções de Desenvolvimento
-- Sempre propague `context.Context` até o `repository.go`.
+- Sempre propague `context.Context` até os repositórios e chame `tenant.ExigirTenantID(ctx)` antes de qualquer query SQL.
+- Mantenha o grafo de imports acíclico: `internal/platform/*` não importa domínios; `internal/ia` não importa `gorm.DB`; apenas `internal/app` conecta módulos concretos.
 - Nunca retorne erro de banco diretamente para o LLM — retorne JSON estruturado (`{"erro": "..."}`).
-- Após alterar handlers ou DTOs HTTP em `api_gin/`, regenere o Swagger (`swag init`).
+- Após alterar handlers ou DTOs HTTP em `api_gin/`, regenere o Swagger (`swag init -g cmd/api/main.go -o docs --parseDependency --parseInternal`).
 - Antes de concluir qualquer alteração, execute e valide todos os checks abaixo.
 
 ## Comandos de Validação
@@ -43,6 +50,10 @@ go vet ./...
 go build ./...
 go test -race -count=1 ./...
 
+# Front-end (web/ e landing/)
+npm run build
+
 # Python (dentro de etl_rag/)
 python -m py_compile chunker.py buscador.py testes_vetor.py avaliar_rag.py test_rag.py
 python -m unittest test_rag.py -v
+```

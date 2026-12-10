@@ -211,6 +211,28 @@ class TestAvaliarRAG(unittest.TestCase):
             self.assertGreaterEqual(relatorio["mrr"], 0.5)
             self.assertEqual(relatorio["taxa_rejeicao_fora_escopo"], 1.0)
 
+    def test_golden_dataset_json_18_casos_e_rejeicao_anti_alucinacao(self):
+        casos = avaliar_rag.carregar_golden_dataset()
+        self.assertEqual(len(casos), 18)
+
+        fora_escopo = [c for c in casos if not c["esperado_encontrar"]]
+        self.assertGreaterEqual(len(fora_escopo), 4)
+        for caso in fora_escopo:
+            self.assertIn("não há informação cadastrada", caso.get("resposta_esperada", "").lower())
+
+        caminho_politicas = os.path.join(os.path.dirname(os.path.abspath(__file__)), "politicas.txt")
+        relatorio = avaliar_rag.avaliar_dataset(
+            caminho_fonte=caminho_politicas,
+            dataset=casos,
+            chunk_size=200,
+            chunk_overlap=40,
+            limiar=0.25,
+        )
+        self.assertEqual(relatorio["total_perguntas"], 18)
+        self.assertGreaterEqual(relatorio["hit_rate"], 0.8)
+        self.assertGreaterEqual(relatorio["mrr"], 0.65)
+        self.assertEqual(relatorio["taxa_rejeicao_fora_escopo"], 1.0)
+
 
 if __name__ == "__main__":
     unittest.main()

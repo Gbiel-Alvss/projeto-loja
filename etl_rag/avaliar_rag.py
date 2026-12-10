@@ -1,7 +1,10 @@
 import argparse
 import hashlib
+import json
 import math
+import os
 import re
+import unicodedata
 
 from buscador import (
     DEFAULT_SIMILARITY_THRESHOLD,
@@ -13,90 +16,36 @@ from chunker import (
     gerar_chunks_de_arquivo,
 )
 
-# Golden Dataset com 12 casos reais (10 positivos + 2 fora de escopo para validar anti-alucinacao)
-GOLDEN_DATASET = [
-    {
-        "id": "Q01",
-        "pergunta": "Qual o prazo maximo para solicitar troca ou devolucao?",
-        "trecho_esperado": "30 dias corridos",
-        "esperado_encontrar": True,
-    },
-    {
-        "id": "Q02",
-        "pergunta": "A partir de quando comeca a contar o prazo de troca?",
-        "trecho_esperado": "apos o recebimento do produto",
-        "esperado_encontrar": True,
-    },
-    {
-        "id": "Q03",
-        "pergunta": "Como o produto deve estar embalado para a devolucao ser aceita?",
-        "trecho_esperado": "embalagem original",
-        "esperado_encontrar": True,
-    },
-    {
-        "id": "Q04",
-        "pergunta": "Posso devolver um item que ja foi usado?",
-        "trecho_esperado": "sem sinais de uso",
-        "esperado_encontrar": True,
-    },
-    {
-        "id": "Q05",
-        "pergunta": "Preciso enviar os acessorios junto na devolucao?",
-        "trecho_esperado": "acessorios inclusos",
-        "esperado_encontrar": True,
-    },
-    {
-        "id": "Q06",
-        "pergunta": "Qual e a garantia para produtos com defeito de fabricacao?",
-        "trecho_esperado": "garantia legal de 90 dias",
-        "esperado_encontrar": True,
-    },
-    {
-        "id": "Q07",
-        "pergunta": "Quem paga o frete de retorno quando o produto tem defeito?",
-        "trecho_esperado": "coberto integralmente pela loja",
-        "esperado_encontrar": True,
-    },
-    {
-        "id": "Q08",
-        "pergunta": "Em quantos dias recebo o reembolso por arrependimento?",
-        "trecho_esperado": "5 dias uteis",
-        "esperado_encontrar": True,
-    },
-    {
-        "id": "Q09",
-        "pergunta": "Quando comeca o processamento do reembolso por arrependimento?",
-        "trecho_esperado": "centro de distribuicao",
-        "esperado_encontrar": True,
-    },
-    {
-        "id": "Q10",
-        "pergunta": "Se a peca veio estragada de fabrica, preciso pagar os correios?",
-        "trecho_esperado": "frete de retorno em caso de defeito",
-        "esperado_encontrar": True,
-    },
-    {
-        "id": "Q11",
-        "pergunta": "Voces vendem passagens aereas internacionais?",
-        "trecho_esperado": None,
-        "esperado_encontrar": False,
-    },
-    {
-        "id": "Q12",
-        "pergunta": "Qual o horario de funcionamento da loja fisica aos domingos?",
-        "trecho_esperado": None,
-        "esperado_encontrar": False,
-    },
-]
+DEFAULT_GOLDEN_DATASET_PATH = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)),
+    "golden_dataset.json",
+)
+
+
+def carregar_golden_dataset(caminho=DEFAULT_GOLDEN_DATASET_PATH):
+    with open(caminho, "r", encoding="utf-8") as f:
+        dados = json.load(f)
+    if not isinstance(dados, list) or len(dados) == 0:
+        raise ValueError("golden_dataset.json deve conter uma lista não vazia de casos")
+    return dados
+
+
+GOLDEN_DATASET = carregar_golden_dataset()
+
+
+def _remover_acentos(texto):
+    normalizado = unicodedata.normalize("NFKD", texto or "")
+    return "".join(ch for ch in normalizado if not unicodedata.combining(ch))
 
 
 def _normalizar_tokens(texto):
-    tokens = re.findall(r"[a-z0-9]+", texto.lower())
+    limpo = _remover_acentos(texto).lower()
+    tokens = re.findall(r"[a-z0-9]+", limpo)
     return [t for t in tokens if len(t) >= 3 or any(c.isdigit() for c in t)]
 
 
 def embedding_local_deterministico(texto, dimensao=2048):
-    """Vetorizador local deterministico (tokens + n-gramas) para benchmark offline sem custo de API."""
+    """Vetorizador local deterministico (tokens sem acento + n-gramas) para benchmark offline sem custo de API."""
     vetor = [0.0] * dimensao
     tokens = _normalizar_tokens(texto)
     for token in tokens:
@@ -132,7 +81,7 @@ def avaliar_dataset(
     embed_fn=None,
 ):
     """Executa o Golden Dataset sobre o chunker e retorna metricas objetivas de qualidade."""
-    casos = dataset or GOLDEN_DATASET
+    casos = dataset or carregar_golden_dataset()
     fn_embed = embed_fn or embedding_local_deterministico
 
     chunks = gerar_chunks_de_arquivo(
@@ -165,10 +114,10 @@ def avaliar_dataset(
         top_resultados = ranqueados[:top_k]
 
         if caso["esperado_encontrar"]:
-            esperado = caso["trecho_esperado"].lower()
+            esperado = _remover_acentos(caso["trecho_esperado"]).lower()
             rank_encontrado = None
             for pos, (_, ch) in enumerate(top_resultados, start=1):
-                if esperado in ch["texto"].lower():
+                if esperado in _remover_acentos(ch["texto"]).lower():
                     rank_encontrado = pos
                     break
             if rank_encontrado is not None:
@@ -177,6 +126,7 @@ def avaliar_dataset(
             detalhes.append(
                 {
                     "id": caso["id"],
+                    "categoria": caso.get("categoria", ""),
                     "ok": rank_encontrado is not None,
                     "rank": rank_encontrado,
                 }
@@ -185,7 +135,14 @@ def avaliar_dataset(
             rejeitado = len(top_resultados) == 0
             if rejeitado:
                 rejeicoes_corretas += 1
-            detalhes.append({"id": caso["id"], "ok": rejeitado, "rank": None})
+            detalhes.append(
+                {
+                    "id": caso["id"],
+                    "categoria": caso.get("categoria", "fora_escopo"),
+                    "ok": rejeitado,
+                    "rank": None,
+                }
+            )
 
     total_pos = len(positivos) or 1
     total_neg = len(negativos) or 1
@@ -195,6 +152,8 @@ def avaliar_dataset(
         "chunk_overlap": chunk_overlap,
         "total_chunks": len(chunks),
         "total_perguntas": len(casos),
+        "total_positivos": len(positivos),
+        "total_fora_escopo": len(negativos),
         "hit_rate": acertos / total_pos,
         "mrr": soma_rr / total_pos,
         "taxa_rejeicao_fora_escopo": rejeicoes_corretas / total_neg,
@@ -207,7 +166,8 @@ def imprimir_relatorio(relatorio):
     print(
         f"Config: chunk_size={relatorio['chunk_size']} | "
         f"chunk_overlap={relatorio['chunk_overlap']} | "
-        f"chunks_gerados={relatorio['total_chunks']}"
+        f"chunks_gerados={relatorio['total_chunks']} | "
+        f"perguntas={relatorio['total_perguntas']}"
     )
     print(f"Hit Rate@K:                {relatorio['hit_rate'] * 100:.1f}%")
     print(f"MRR (Mean Reciprocal Rank): {relatorio['mrr']:.3f}")
@@ -215,12 +175,13 @@ def imprimir_relatorio(relatorio):
     for d in relatorio["detalhes"]:
         status = "OK" if d["ok"] else "FALHA"
         rank_str = f" (rank={d['rank']})" if d["rank"] else ""
-        print(f"  - {d['id']}: {status}{rank_str}")
+        print(f"  - {d['id']} [{d.get('categoria', '')}]: {status}{rank_str}")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Avaliacao objetiva do RAG com Golden Dataset")
     parser.add_argument("--fonte", default="politicas.txt", help="Arquivo ou caminho fonte")
+    parser.add_argument("--dataset", default=DEFAULT_GOLDEN_DATASET_PATH, help="Caminho para golden_dataset.json")
     parser.add_argument("--chunk-size", type=int, default=CHUNK_SIZE)
     parser.add_argument("--chunk-overlap", type=int, default=CHUNK_OVERLAP)
     parser.add_argument("--top-k", type=int, default=3)
@@ -238,8 +199,10 @@ if __name__ == "__main__":
 
         embed_fn = gerar_embedding
 
+    casos = carregar_golden_dataset(args.dataset)
     resultado = avaliar_dataset(
         caminho_fonte=args.fonte,
+        dataset=casos,
         chunk_size=args.chunk_size,
         chunk_overlap=args.chunk_overlap,
         top_k=args.top_k,

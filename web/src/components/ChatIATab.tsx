@@ -1,8 +1,10 @@
 import { useRef, useState } from 'react'
+import { Bot, Send, Sparkles, Square, User } from 'lucide-react'
 import { ApiError, streamPerguntaIA } from '../api'
 
 interface Props {
   apiKey: string
+  onAbrirConexao?: () => void
 }
 
 interface MensagemChat {
@@ -12,8 +14,15 @@ interface MensagemChat {
   meta?: string
 }
 
-export function ChatIATab({ apiKey }: Props) {
-  const [sessionId, setSessionId] = useState('painel-1')
+const SUGESTOES = [
+  'Onde estou perdendo vendas nas buscas?',
+  'Resumo de vendas por canal nos últimos 30 dias',
+  'Como está o faturamento confirmado da loja?',
+  'Qual é o prazo de troca e devolução?',
+]
+
+export function ChatIATab({ apiKey, onAbrirConexao }: Props) {
+  const [sessionId] = useState('painel-1')
   const [pergunta, setPergunta] = useState('')
   const [mensagens, setMensagens] = useState<MensagemChat[]>([])
   const [statusAtual, setStatusAtual] = useState('')
@@ -25,28 +34,27 @@ export function ChatIATab({ apiKey }: Props) {
     abortRef.current?.abort()
     abortRef.current = null
     setStreaming(false)
-    setStatusAtual('Stream interrompido pelo usuário.')
+    setStatusAtual('Resposta interrompida.')
   }
 
-  const enviar = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!pergunta.trim() || streaming) return
+  const enviarTexto = async (textoUsuario: string) => {
+    const limpo = textoUsuario.trim()
+    if (!limpo || streaming) return
     if (!apiKey) {
-      setErro('Informe a API Key (perfil admin) na barra superior para usar o assistente IA.')
+      setErro('Configure sua chave de acesso para conversar com o assistente.')
       return
     }
 
-    const textoUsuario = pergunta.trim()
     setPergunta('')
     setErro('')
-    setStatusAtual('Conectando ao stream SSE...')
+    setStatusAtual('Consultando assistente...')
     setStreaming(true)
 
     const userMsgId = Date.now()
     const assistantMsgId = userMsgId + 1
     setMensagens((prev) => [
       ...prev,
-      { id: userMsgId, role: 'user', content: textoUsuario },
+      { id: userMsgId, role: 'user', content: limpo },
       { id: assistantMsgId, role: 'assistant', content: '' },
     ])
 
@@ -54,18 +62,18 @@ export function ChatIATab({ apiKey }: Props) {
     abortRef.current = controller
 
     try {
-      await streamPerguntaIA(apiKey, textoUsuario, sessionId.trim(), controller.signal, {
+      await streamPerguntaIA(apiKey, limpo, sessionId, controller.signal, {
         onStatus: ({ step, tool }) => {
           if (step === 'cache') {
-            setStatusAtual('Semantic Cache hit (tenant isolado)')
+            setStatusAtual('Recuperando resposta recente...')
           } else if (tool) {
-            setStatusAtual(`Executando tool: ${tool}...`)
+            setStatusAtual('Consultando dados da loja...')
           } else if (step) {
-            setStatusAtual(step)
+            setStatusAtual('Analisando...')
           }
         },
         onDelta: (delta) => {
-          setStatusAtual('Gerando resposta...')
+          setStatusAtual('Respondendo...')
           setMensagens((prev) =>
             prev.map((m) => (m.id === assistantMsgId ? { ...m, content: m.content + delta } : m)),
           )
@@ -74,7 +82,7 @@ export function ChatIATab({ apiKey }: Props) {
           setStatusAtual('')
           setMensagens((prev) =>
             prev.map((m) =>
-              m.id === assistantMsgId ? { ...m, meta: cached ? 'Semantic Cache (hit)' : 'Gemini SSE (live)' } : m,
+              m.id === assistantMsgId ? { ...m, meta: cached ? 'Resposta instantânea' : 'Atualizado agora' } : m,
             ),
           )
         },
@@ -85,7 +93,7 @@ export function ChatIATab({ apiKey }: Props) {
       })
     } catch (err) {
       if ((err as Error).name !== 'AbortError') {
-        const msg = err instanceof ApiError ? `[${err.status}] ${err.message}` : 'Falha na conexão SSE'
+        const msg = err instanceof ApiError ? err.message : 'Assistente temporariamente indisponível.'
         setErro(msg)
         setStatusAtual('')
       }
@@ -95,80 +103,140 @@ export function ChatIATab({ apiKey }: Props) {
     }
   }
 
+  const enviar = (e: React.FormEvent) => {
+    e.preventDefault()
+    void enviarTexto(pergunta)
+  }
+
+  if (!apiKey) {
+    return (
+      <div className="dp-card flex flex-col items-center justify-center gap-4 px-6 py-16 text-center">
+        <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-[#27272C] bg-[#1A1A1F] text-[#9896FF]">
+          <Sparkles className="h-5 w-5" strokeWidth={1.6} />
+        </div>
+        <h2 className="text-xl font-semibold tracking-tight text-[#FAFAFA]">
+          Conecte sua loja para usar o Assistente IA
+        </h2>
+        <p className="max-w-md text-sm text-[#A1A1AA]">
+          O assistente analisa pedidos, faturamento, tendências de busca e políticas da sua loja em tempo real.
+        </p>
+        {onAbrirConexao && (
+          <button type="button" onClick={onAbrirConexao} className="dp-btn-primary mt-1 px-5 py-2 text-sm">
+            Configurar Conexão
+          </button>
+        )}
+      </div>
+    )
+  }
+
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/70 px-4 py-3">
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-300">
-            Assistente IA — Streaming SSE (POST /ia/perguntar/stream)
-          </h2>
-          <p className="text-xs text-slate-400">
-            Consome eventos tipados (<code className="text-indigo-300">status</code>,{' '}
-            <code className="text-indigo-300">delta</code>, <code className="text-indigo-300">done</code>,{' '}
-            <code className="text-indigo-300">error</code>) via <code className="text-indigo-300">fetch + ReadableStream</code>.
+          <h1 className="text-2xl font-semibold tracking-tight text-[#FAFAFA]">Assistente IA</h1>
+          <p className="mt-1 text-sm text-[#A1A1AA]">
+            Consulte vendas, canais, tendências de busca e políticas da loja em linguagem natural.
           </p>
         </div>
-        <label className="flex items-center gap-2 text-xs text-slate-300">
-          Session ID:
-          <input
-            value={sessionId}
-            onChange={(e) => setSessionId(e.target.value)}
-            className="w-36 rounded border border-slate-700 bg-slate-950 px-2 py-1 text-slate-100"
-          />
-        </label>
+        <span className="dp-badge-accent inline-flex items-center gap-1.5 px-3 py-1 text-xs font-medium">
+          <Sparkles className="h-3.5 w-3.5" strokeWidth={1.6} />
+          Streaming em tempo real
+        </span>
       </div>
 
-      <div className="min-h-[320px] max-h-[460px] space-y-3 overflow-y-auto rounded-xl border border-slate-800 bg-slate-950 p-4">
+      {/* Chips de sugestões */}
+      <div className="flex flex-wrap items-center gap-2">
+        {SUGESTOES.map((sugestao) => (
+          <button
+            key={sugestao}
+            type="button"
+            disabled={streaming}
+            onClick={() => void enviarTexto(sugestao)}
+            className="dp-btn-ghost px-3.5 py-1.5 text-xs"
+          >
+            {sugestao}
+          </button>
+        ))}
+      </div>
+
+      {/* Área de conversa */}
+      <div className="dp-card min-h-[400px] max-h-[540px] space-y-4 overflow-y-auto p-5">
         {mensagens.length === 0 && (
-          <p className="text-center text-sm text-slate-500">
-            Pergunte algo como: &ldquo;Qual o faturamento atual e quais os termos mais buscados sem resultado?&rdquo;
-          </p>
+          <div className="flex flex-col items-center justify-center py-20 text-center">
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-[#27272C] bg-[#1A1A1F] text-[#9896FF]">
+              <Bot className="h-6 w-6" strokeWidth={1.6} />
+            </div>
+            <p className="mt-4 text-lg font-semibold tracking-tight text-[#FAFAFA]">
+              Como posso ajudar na gestão hoje?
+            </p>
+            <p className="mt-1.5 max-w-md text-xs leading-relaxed text-[#A1A1AA]">
+              Escolha uma sugestão acima ou digite sua pergunta sobre faturamento, canais de venda, buscas sem resultado
+              ou políticas da loja.
+            </p>
+          </div>
         )}
+
         {mensagens.map((m) => (
-          <div key={m.id} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+          <div key={m.id} className={`flex items-start gap-3 ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+            {m.role === 'assistant' && (
+              <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[#27272C] bg-[#1A1A1F] text-[#9896FF]">
+                <Bot className="h-4 w-4" strokeWidth={1.6} />
+              </div>
+            )}
             <div
-              className={`max-w-[85%] rounded-xl px-4 py-2.5 text-sm whitespace-pre-wrap ${
+              className={`max-w-[82%] rounded-xl px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap ${
                 m.role === 'user'
-                  ? 'bg-indigo-600 text-white'
-                  : 'border border-slate-800 bg-slate-900 text-slate-100'
+                  ? 'border border-[#2D2D35] bg-[#1A1A1F] text-[#FAFAFA]'
+                  : 'border border-[#1F1F24] bg-[#0A0A0C] text-[#E4E4E7]'
               }`}
             >
               {m.content || (streaming ? '...' : '')}
-              {m.meta && <div className="mt-1.5 text-[11px] text-slate-400">{m.meta}</div>}
+              {m.meta && <div className="mt-2 text-[11px] text-[#71717A]">{m.meta}</div>}
             </div>
+            {m.role === 'user' && (
+              <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[#27272C] bg-[#131316] text-[#A1A1AA]">
+                <User className="h-4 w-4" strokeWidth={1.6} />
+              </div>
+            )}
           </div>
         ))}
+
         {statusAtual && (
-          <div className="inline-flex items-center gap-2 rounded-full border border-indigo-800 bg-indigo-950/70 px-3 py-1 text-xs text-indigo-200">
-            <span className="h-2 w-2 animate-pulse rounded-full bg-indigo-400" />
+          <div className="dp-badge-accent inline-flex items-center gap-2 px-3 py-1 text-xs font-medium">
+            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#9896FF]" />
             {statusAtual}
           </div>
         )}
       </div>
 
-      {erro && <div className="rounded-lg border border-rose-800 bg-rose-950/60 px-4 py-2 text-sm text-rose-200">{erro}</div>}
+      {erro && <div className="dp-badge-err rounded-xl px-4 py-3 text-sm">{erro}</div>}
 
-      <form onSubmit={enviar} className="flex gap-2">
+      {/* Input */}
+      <form onSubmit={enviar} className="flex items-center gap-2.5">
         <input
           value={pergunta}
           onChange={(e) => setPergunta(e.target.value)}
-          placeholder="Digite sua pergunta para o agente..."
+          maxLength={1000}
+          placeholder="Pergunte sobre vendas, canais, buscas ou políticas da loja..."
           disabled={streaming}
-          className="flex-1 rounded-lg border border-slate-700 bg-slate-900 px-4 py-2.5 text-sm text-slate-100 outline-none focus:border-indigo-500"
+          className="dp-input flex-1 px-4 py-2.5 text-sm"
         />
         {streaming ? (
           <button
             type="button"
             onClick={parar}
-            className="rounded-lg bg-rose-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-rose-500"
+            className="dp-btn-danger inline-flex items-center gap-2 px-5 py-2.5 text-sm"
           >
+            <Square className="h-3.5 w-3.5" strokeWidth={1.8} />
             Parar
           </button>
         ) : (
           <button
             type="submit"
-            className="rounded-lg bg-indigo-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-indigo-500"
+            className="dp-btn-primary inline-flex items-center gap-2 px-5 py-2.5 text-sm"
           >
+            <Send className="h-3.5 w-3.5" strokeWidth={1.8} />
             Enviar
           </button>
         )}

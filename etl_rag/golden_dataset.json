@@ -1,0 +1,133 @@
+[
+  {
+    "id": "Q01",
+    "categoria": "troca",
+    "pergunta": "Qual o prazo máximo para solicitar troca ou devolução?",
+    "trecho_esperado": "30 dias corridos",
+    "esperado_encontrar": true
+  },
+  {
+    "id": "Q02",
+    "categoria": "troca",
+    "pergunta": "A partir de quando começa a contar o prazo de troca?",
+    "trecho_esperado": "apos o recebimento do produto",
+    "esperado_encontrar": true
+  },
+  {
+    "id": "Q03",
+    "categoria": "troca",
+    "pergunta": "Como o produto deve estar embalado para a devolução ser aceita?",
+    "trecho_esperado": "embalagem original",
+    "esperado_encontrar": true
+  },
+  {
+    "id": "Q04",
+    "categoria": "troca",
+    "pergunta": "Posso devolver um item que já foi usado?",
+    "trecho_esperado": "sem sinais de uso",
+    "esperado_encontrar": true
+  },
+  {
+    "id": "Q05",
+    "categoria": "troca",
+    "pergunta": "Preciso enviar os acessórios junto na devolução?",
+    "trecho_esperado": "acessorios inclusos",
+    "esperado_encontrar": true
+  },
+  {
+    "id": "Q06",
+    "categoria": "garantia",
+    "pergunta": "Qual é a garantia para produtos com defeito de fabricação?",
+    "trecho_esperado": "garantia legal de 90 dias",
+    "esperado_encontrar": true
+  },
+  {
+    "id": "Q07",
+    "categoria": "frete",
+    "pergunta": "Quem paga o frete de retorno quando o produto tem defeito?",
+    "trecho_esperado": "coberto integralmente pela loja",
+    "esperado_encontrar": true
+  },
+  {
+    "id": "Q08",
+    "categoria": "pagamento",
+    "pergunta": "Em quantos dias recebo o reembolso por arrependimento?",
+    "trecho_esperado": "5 dias uteis",
+    "esperado_encontrar": true
+  },
+  {
+    "id": "Q09",
+    "categoria": "pagamento",
+    "pergunta": "Quando começa o processamento do reembolso por arrependimento?",
+    "trecho_esperado": "centro de distribuicao",
+    "esperado_encontrar": true
+  },
+  {
+    "id": "Q10",
+    "categoria": "frete",
+    "pergunta": "Se a peça veio com defeito de fabricação, preciso pagar o frete de retorno?",
+    "trecho_esperado": "frete de retorno em caso de defeito",
+    "esperado_encontrar": true
+  },
+  {
+    "id": "Q11",
+    "categoria": "mercado_livre",
+    "pergunta": "Olá! Se eu me arrepender da compra, em quantos dias úteis sai o reembolso?",
+    "trecho_esperado": "5 dias uteis",
+    "esperado_encontrar": true
+  },
+  {
+    "id": "Q12",
+    "categoria": "mercado_livre",
+    "pergunta": "Esse produto tem garantia legal se vier com defeito de fabricação?",
+    "trecho_esperado": "garantia legal de 90 dias",
+    "esperado_encontrar": true
+  },
+  {
+    "id": "Q13",
+    "categoria": "mercado_livre",
+    "pergunta": "Até quantos dias corridos após o recebimento posso pedir troca ou devolução?",
+    "trecho_esperado": "30 dias corridos",
+    "esperado_encontrar": true
+  },
+  {
+    "id": "Q14",
+    "categoria": "fora_escopo",
+    "pergunta": "Vocês vendem passagens aéreas internacionais?",
+    "trecho_esperado": null,
+    "esperado_encontrar": false,
+    "resposta_esperada": "não há informação cadastrada"
+  },
+  {
+    "id": "Q15",
+    "categoria": "fora_escopo",
+    "pergunta": "Qual o horário de funcionamento da loja física aos domingos?",
+    "trecho_esperado": null,
+    "esperado_encontrar": false,
+    "resposta_esperada": "não há informação cadastrada"
+  },
+  {
+    "id": "Q16",
+    "categoria": "fora_escopo",
+    "pergunta": "Vocês parcelam no boleto bancário em 24 vezes sem juros?",
+    "trecho_esperado": null,
+    "esperado_encontrar": false,
+    "resposta_esperada": "não há informação cadastrada"
+  },
+  {
+    "id": "Q17",
+    "categoria": "fora_escopo",
+    "pergunta": "Posso retirar o pacote presencialmente no aeroporto de Guarulhos?",
+    "trecho_esperado": null,
+    "esperado_encontrar": false,
+    "resposta_esperada": "não há informação cadastrada"
+  },
+  {
+    "id": "Q18",
+    "categoria": "fora_escopo",
+    "pergunta": "Existe desconto exclusivo para assinantes de streaming de cinema?",
+    "trecho_esperado": null,
+    "esperado_encontrar": false,
+    "resposta_esperada": "não há informação cadastrada"
+  }
+]

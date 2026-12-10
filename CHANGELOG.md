@@ -2,6 +2,34 @@
 
 Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 
+## [2026-12-10] — Monólito Modular, Dark Pro, Landing B2B e Marca GA Tech
+
+### Adicionado
+- **Monólito Modular (Hexagonal Leve) e Prontidão de Produção — Spec 011 (`api_gin/`):**
+  - Reestruturação completa de `api_gin/` em `cmd/api/main.go` + `internal/` com grafo de dependências estritamente acíclico (`internal/platform/{config,tenant,database,crypto,metrics,httpx}`, `internal/{auth,outbox,pedidos,analytics,marketplaces,ia,app}`), `migrations/embed.go` e `sdk/embed.go`.
+  - Novos probes de saúde `GET /health/live` (`200 LIVE`) e `GET /health/ready` (`PingContext` 2s → `200 READY` / `503 UNAVAILABLE`), mantendo `GET /health`.
+  - Pool de conexões PostgreSQL configurável (`DB_MAX_OPEN_CONNS`, `DB_MAX_IDLE_CONNS`, `DB_CONN_MAX_LIFETIME_MINUTES`) e validação *fail-fast* `ValidateRelease()` em `GIN_MODE=release` exigindo `JWT_SECRET >= 32` chars e `APP_ENCRYPTION_KEY` válida.
+  - Corte rápido (*fail-fast* sem backoff) em respostas `429` de cota diária (`GenerateRequestsPerDay` / `PerDay`) no cliente Gemini, pulando direto para `LLM_FALLBACK_MODEL`.
+  - `api_gin/Dockerfile` atualizado para `./cmd/api`, Swagger regenerado em `api_gin/docs/` e `AGENTS.md` atualizado.
+- **Autenticação JWT, Gestão de Equipe e Credenciais Automáticas — Spec 010 (`api_gin/`, `web/`, `scripts/`):**
+  - Migration `0010_usuarios` (`LOWER(email)` único), seed idempotente do admin inicial (`ADMIN_EMAIL`/`ADMIN_PASSWORD`), `POST /auth/login` (bcrypt + JWT HS256), `POST /auth/alterar-senha`, gestão de equipe (`/equipe/usuarios`) e `GET /integracoes/chaves` (preenchendo o snippet SDK automaticamente).
+  - Tela de Login real no painel web, menu adaptado por cargo (`admin`, `financeiro`, `marketing`) e aba **Equipe**.
+- **Conectores Oficiais Mercado Livre e Shopee — Spec 009 (`api_gin/`, `web/`):**
+  - Migration `0009_marketplace_conexoes` (`marketplace_conexoes` e `marketplace_perguntas`), criptografia AES-256-GCM de tokens (`APP_ENCRYPTION_KEY`), OAuth anti-CSRF, webhooks oficiais (`orders_v2`, `questions`, Shopee HMAC) e aprovação de respostas ML assistidas por RAG sem tools financeiras.
+- **Hardening, OutboxWorker, Métricas e Molde de Cliente — Spec 008 (`api_gin/`, `web/`, `scripts/`, `.github/`):**
+  - Migration `0008_outbox_status`, `OutboxWorker` no graceful shutdown, headers de segurança HTTP, limite de `1 MB` em JSON (`5 MB` no CSV), `/metrics` protegido por RBAC `admin`, `/swagger/*` desabilitado em `release`, `TRUSTED_PROXIES`, TTL no `RateLimiter`, `govulncheck` + `npm audit` no CI, `VITE_DEMO_MODE` e scripts `scripts/novo_cliente.ps1` / `novo_cliente.sh`.
+- **Relatório Executivo, Importação CSV e Validação Real — Spec 007 (`api_gin/`, `web/`, `etl_rag/`):**
+  - Migration `0007_pedido_canal`, `POST /pedidos/importar-csv` (5 MB, int64 centavos, idempotente), `GET /analytics/relatorio`, tool `obter_relatorio_executivo`, suíte `integration_postgres_test.go` (`//go:build integration`) e Golden Dataset com 18 casos em `etl_rag/golden_dataset.json`.
+- **Landing Page Comercial B2B (`landing/`) e Redesign Dark Pro (`web/`):**
+  - Nova landing page em `landing/` (React + Vite + Tailwind + Framer Motion + Lucide) com estética arquitetônica clara + seções escuras de contraste, Bento Grid com visualizações reais, preview interativo Dark Pro, modal de agendamento, `Dockerfile` + `nginx.conf` e job `landing-page` no CI.
+  - Redesign completo de `web/` no padrão Dark Pro (`App Shell` com sidebar fixa `232px`, topbar com busca `/` e ação rápida `+`, emblemas por canal e tabelas de alta densidade).
+- **Identidade Visual GA Tech e PDF White-Label (`landing/`, `web/`):**
+  - Componente vetorial `GaTechLogo.tsx`, favicons SVG (`public/favicon.svg`) e cabeçalho exclusivo de impressão (`@media print`) em `web/` usando `VITE_STORE_NAME || 'Relatório Comercial'` sem marca da GA Tech no PDF do cliente.
+
+### Corrigido
+- Preservação de `extra_content` (`thought_signature`) no streaming SSE com tool calling (`ai_client.go`) e saneamento de histórico de sessão (`mensagem_sessaos`).
+- Validação/truncamento UTF-8 por runes (`utf8.RuneCountInString`) e `charset=utf-8` em toda a stack.
+
 ## [Unreleased] - 2026-12-10
 
 ### Adicionado
