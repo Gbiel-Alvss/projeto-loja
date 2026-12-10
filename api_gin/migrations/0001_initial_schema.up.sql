@@ -5,6 +5,9 @@ CREATE TABLE IF NOT EXISTS pedidos (
     status VARCHAR(64) NOT NULL DEFAULT 'CONFIRMADO'
 );
 
+ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS external_id VARCHAR(128);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_pedidos_external_id ON pedidos (external_id);
+
 CREATE TABLE IF NOT EXISTS items (
     id BIGSERIAL PRIMARY KEY,
     pedido_id BIGINT NOT NULL REFERENCES pedidos(id) ON DELETE CASCADE,
@@ -33,5 +36,9 @@ CREATE TABLE IF NOT EXISTS chunk_politicas (
     updated_at VARCHAR(64),
     embedding TEXT
 );
+
+ALTER TABLE chunk_politicas ADD COLUMN IF NOT EXISTS content_hash VARCHAR(64);
+ALTER TABLE chunk_politicas ADD COLUMN IF NOT EXISTS source VARCHAR(255);
+ALTER TABLE chunk_politicas ADD COLUMN IF NOT EXISTS secao VARCHAR(255);
 
 CREATE INDEX IF NOT EXISTS idx_chunk_politicas_content_hash ON chunk_politicas (content_hash);

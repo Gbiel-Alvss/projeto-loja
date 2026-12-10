@@ -7,6 +7,20 @@ definitions:
     required:
     - status
     type: object
+  main.EventoBuscaRequest:
+    properties:
+      categoria:
+        maxLength: 100
+        type: string
+      resultados_encontrados:
+        minimum: 0
+        type: integer
+      termo:
+        maxLength: 100
+        type: string
+    required:
+    - termo
+    type: object
   main.FaturamentoResponse:
     properties:
       total_faturado:
@@ -98,6 +112,97 @@ info:
   title: API da Loja & Agente IA
   version: "1.0"
 paths:
+  /analytics/tendencias:
+    get:
+      description: Retorna os termos mais buscados no período informado. Requer perfil
+        marketing ou admin.
+      parameters:
+      - description: Janela de dias para análise (padrão 7)
+        in: query
+        name: dias
+        type: integer
+      - description: Máximo de termos retornados (padrão 10, teto 50)
+        in: query
+        name: limite
+        type: integer
+      - description: Se true, filtra apenas buscas com 0 resultados
+        in: query
+        name: sem_resultado
+        type: boolean
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Consultar tendências de busca
+      tags:
+      - analytics
+  /eventos/busca:
+    post:
+      consumes:
+      - application/json
+      description: Valida e enfileira de forma assíncrona um evento de busca do catálogo,
+        respondendo imediatamente 202 Accepted.
+      parameters:
+      - description: Dados do evento de busca
+        in: body
+        name: evento
+        required: true
+        schema:
+          $ref: '#/definitions/main.EventoBuscaRequest'
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "429":
+          description: Too Many Requests
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Registrar evento de busca
+      tags:
+      - analytics
   /faturamento:
     get:
       description: Retorna quantidade de pedidos ativos e valor total faturado em

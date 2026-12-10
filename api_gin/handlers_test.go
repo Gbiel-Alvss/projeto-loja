@@ -325,11 +325,16 @@ func TestMain_EncerrarRecursosFechaBancoEServidores(t *testing.T) {
 
 	srv := &http.Server{Handler: env.router}
 	sse := server.NewSSEServer(construirServidorMCP(env.service, env.agente.gerarEmbedding))
+	buscaWorker := env.service.BuscaWorker()
+	buscaWorker.Iniciar()
+	if !env.service.RegistrarBusca(EventoBusca{Termo: "  Mouse Gamer  ", ResultadosEncontrados: 4}) {
+		t.Fatalf("esperava enfileirar evento de busca antes do shutdown")
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 
-	encerrarRecursos(ctx, srv, sse, env.db)
+	encerrarRecursos(ctx, srv, sse, buscaWorker, env.db)
 
 	sqlDB, err := env.db.DB()
 	if err != nil {

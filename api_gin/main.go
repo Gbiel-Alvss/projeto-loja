@@ -88,6 +88,15 @@ func requestLoggerMiddleware() gin.HandlerFunc {
 }
 
 func setupRouter(h *LojaHandler, apiAuthKey, webhookSecret string, iaLimiter *RateLimiter) *gin.Engine {
+	keyRoles := map[string]string{}
+	if apiAuthKey != "" {
+		keyRoles[apiAuthKey] = "admin"
+	}
+	eventosLimiter := NovoRateLimiter(rateLimitEventosPadrao, time.Minute)
+	return setupRouterComRBAC(h, keyRoles, webhookSecret, iaLimiter, eventosLimiter)
+}
+
+func setupRouterComRBAC(h *LojaHandler, keyRoles map[string]string, webhookSecret string, iaLimiter, eventosLimiter *RateLimiter) *gin.Engine {
 	r := gin.New()
 	r.Use(gin.Recovery(), requestLoggerMiddleware())
 	r.GET("/health", h.healthHandler)
@@ -97,16 +106,18 @@ func setupRouter(h *LojaHandler, apiAuthKey, webhookSecret string, iaLimiter *Ra
 	r.POST("/pedidos", hmacSignatureMiddleware(webhookSecret), h.criarPedidoHandler)
 	r.PATCH("/pedidos/:id", h.atualizarStatusPedidoHandler)
 	r.DELETE("/pedidos/:id", h.removerPedidoHandler)
+	r.POST("/eventos/busca", rateLimitMiddleware(eventosLimiter), h.registrarEventoBuscaHandler)
 
 	protegidas := r.Group("/")
-	protegidas.Use(authMiddleware(apiAuthKey))
-	protegidas.GET("/faturamento", h.faturamentoHandler)
-	protegidas.POST("/ia/perguntar", rateLimitMiddleware(iaLimiter), h.perguntarIAHandler)
+	protegidas.Use(authRBACMiddleware(keyRoles))
+	protegidas.GET("/faturamento", requireRoles("financeiro", "admin"), h.faturamentoHandler)
+	protegidas.POST("/ia/perguntar", requireRoles("admin"), rateLimitMiddleware(iaLimiter), h.perguntarIAHandler)
+	protegidas.GET("/analytics/tendencias", requireRoles("marketing", "admin"), h.tendenciasBuscaHandler)
 
 	return r
 }
 
-func encerrarRecursos(ctx context.Context, srv *http.Server, sse *server.SSEServer, database *gorm.DB) {
+func encerrarRecursos(ctx context.Context, srv *http.Server, sse *server.SSEServer, buscaWorker *BuscaWorker, database *gorm.DB) {
 	slog.Info("iniciando graceful shutdown")
 
 	if srv != nil {
@@ -119,8 +130,13 @@ func encerrarRecursos(ctx context.Context, srv *http.Server, sse *server.SSEServ
 			slog.Error("erro ao encerrar servidor MCP", "err", err)
 		}
 	}
+	if buscaWorker != nil {
+		buscaWorker.Encerrar()
+	}
 	if err := fecharBanco(database); err != nil {
 		slog.Error("erro ao fechar conexão com banco de dados", "err", err)
+	} else if database != nil {
+		slog.Info("conexão com banco de dados fechada")
 	}
 
 	slog.Info("graceful shutdown concluído")
@@ -145,8 +161,9 @@ func main() {
 
 	sse := IniciarServidorMCP(service)
 	iaLimiter := NovoRateLimiter(cfg.RateLimitIAPerMin, time.Minute)
+	eventosLimiter := NovoRateLimiter(cfg.RateLimitEventosPerMin, time.Minute)
 
-	r := setupRouter(handler, cfg.APIAuthKey, cfg.WebhookSecret, iaLimiter)
+	r := setupRouterComRBAC(handler, cfg.APIKeyRoles, cfg.WebhookSecret, iaLimiter, eventosLimiter)
 	srv := &http.Server{
 		Addr:    ":" + cfg.Port,
 		Handler: r,
@@ -157,6 +174,9 @@ func main() {
 
 	outboxWorker := NovoOutboxWorker(repo)
 	outboxWorker.Iniciar(sigCtx)
+
+	buscaWorker := service.BuscaWorker()
+	buscaWorker.Iniciar()
 
 	go func() {
 		slog.Info("servidor HTTP iniciado", "port", ":"+cfg.Port)
@@ -170,5 +190,5 @@ func main() {
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
-	encerrarRecursos(shutdownCtx, srv, sse, db)
+	encerrarRecursos(shutdownCtx, srv, sse, buscaWorker, db)
 }

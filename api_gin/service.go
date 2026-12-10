@@ -37,13 +37,35 @@ const (
 
 type LojaService struct {
 	repo             *PedidoRepository
+	buscaWorker      *BuscaWorker
 	cacheMu          sync.RWMutex
 	faturamentoCache *FaturamentoResponse
 	onPedidoAlterado func()
 }
 
 func NovoLojaService(repo *PedidoRepository) *LojaService {
-	return &LojaService{repo: repo}
+	return &LojaService{
+		repo:        repo,
+		buscaWorker: NovoBuscaWorker(repo, buscaBufferPadrao),
+	}
+}
+
+func (s *LojaService) BuscaWorker() *BuscaWorker {
+	return s.buscaWorker
+}
+
+func (s *LojaService) RegistrarBusca(evento EventoBusca) bool {
+	if s == nil || s.buscaWorker == nil {
+		return false
+	}
+	return s.buscaWorker.RegistrarBusca(evento)
+}
+
+func (s *LojaService) BuscarTendencias(ctx context.Context, dias, limite int, semResultado bool) ([]TendenciaResultado, error) {
+	if s == nil || s.repo == nil {
+		return nil, nil
+	}
+	return s.repo.BuscarTendencias(ctx, dias, limite, semResultado)
 }
 
 func (s *LojaService) invalidarCaches() {

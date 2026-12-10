@@ -1,55 +1,59 @@
 ---
 name: test-runner
-description: "Executa testes automatizados, verificacoes de build e validacoes de endpoints para a API em Go e scripts ETL/RAG em Python."
+description: "Executa testes automatizados, verificacoes de build, validacoes de containers Docker e testes de endpoints para o projeto de API de pedidos e analytics em Go (Gin, GORM, PostgreSQL/pgvector, BuscaWorker, RBAC, Tool Calling, MCP) e pipeline ETL/RAG em Python. Use sempre que o usuario pedir para rodar testes, testar o projeto, validar alteracoes de codigo, checar se a aplicacao compila ou verificar rotas HTTP e scripts Python."
 ---
+
+test-runner
+Skill para validar a integridade do projeto composto pela API em Go (api_gin/) e pelo pipeline de ETL/RAG em Python (etl_rag/).
 
 Quando Usar
 O usuario pedir para rodar os testes do projeto ou validar uma alteracao recente.
-Antes de fazer commit ou push para garantir que o codigo compila e passa nos testes.
-Quando houver duvida se os endpoints do Gin, o servidor MCP ou os scripts Python estao respondendo corretamente.
+Antes de fazer commit ou push para garantir que o codigo compila e passa nos testes sem data race.
+Quando houver duvida se os endpoints do Gin, o BuscaWorker, o RBAC, o servidor MCP, o banco Postgres/pgvector ou os scripts Python estao funcionando corretamente.
 Passos de Execucao
 1. Verificar Ambiente e Seguranca
 Confirme que esta na raiz do projeto ou na subpasta correta (api_gin/ para Go, etl_rag/ para Python).
-Nunca imprima ou exponha o conteudo de .env nem valores de GEMINI_API_KEY nos logs ou respostas.
-Para testes que chamam a LLM ou geram embeddings externos, verifique apenas se a variavel GEMINI_API_KEY esta definida no ambiente antes de executar.
+Nunca imprima ou exponha o conteudo de .env nem valores de GEMINI_API_KEY, DATABASE_URL ou chaves/tokens de autenticacao nos logs ou respostas.
+Para testes que dependem de container, verifique se o Docker esta ativo (docker compose ps) antes de rodar testes de integracao reais.
 2. Validar a API em Go (api_gin/)
-Verifique dependencias e compilacao sem gerar binarios soltos no diretorio:
+Verifique dependencias e analise estatica:
 
 go vet ./...
 go build ./...
-Execute a suite de testes unitarios em modo verboso:
+Execute a suite completa de testes sem cache e com detector de concorrencia (-race), cobrindo BuscaWorker, RateLimiter, SemanticCache, repository, handlers e agent:
 
-go test -v ./...
-Se todos os testes unitarios passarem e o ambiente suportar CGO, valide tambem condicoes de corrida:
-
-go test -race ./...
-3. Validar Endpoints HTTP e MCP (Quando Solicitado Teste End-to-End)
+go test -v -race -count=1 ./...
+3. Validar Endpoints HTTP, RBAC e MCP (Quando Solicitado Teste End-to-End)
 Se a tarefa exigir testar rotas reais em execucao:
 
-Suba o servidor em segundo plano e aguarde a porta :8080 (Gin) e :8081 (MCP SSE) responderem.
-Teste primeiro rotas sem custo de API externa:
+Suba as dependencias de infraestrutura (docker compose up -d) caso use PostgreSQL/pgvector.
+Suba a aplicacao e aguarde as portas :8080 (Gin) e :8081 (MCP SSE) responderem.
+Teste rotas sem custo de API externa primeiro:
 GET /health deve retornar 200 com {"status":"UP"}.
-GET /pedidos deve retornar 200 com lista JSON.
-GET /faturamento deve retornar 200 com totais consistentes.
-POST /pedidos com payload invalido deve retornar 400.
-GET /sse na porta :8081 deve abrir stream com evento endpoint.
+GET /pedidos com paginacao deve retornar 200.
+POST /pedidos, PATCH /pedidos/:id e DELETE /pedidos/:id devem validar payload e retornar status semanticos (201, 200, 400, 404).
+POST /eventos/busca com termo valido deve retornar 202 Accepted e rejeitar termo maior que 100 caracteres com 400.
+GET /analytics/tendencias deve validar RBAC (401 sem token, 403 para financeiro, 200 para marketing e admin).
+GET /faturamento deve validar RBAC (403 para marketing, 200 para financeiro e admin).
+GET /swagger/index.html deve carregar a documentacao OpenAPI atualizada.
+GET /sse na porta :8081 deve abrir stream com evento endpoint e expor obter_faturamento e obter_tendencias_busca.
 Teste POST /ia/perguntar apenas se GEMINI_API_KEY estiver configurada e o usuario quiser validar a integracao externa.
-Encerre o processo do servidor ao finalizar para nao deixar portas presas.
-4. Validar Scripts Python (etl_rag/)
+Ao encerrar com Ctrl+C ou SIGTERM, verifique nos logs se o BuscaWorker drena a fila antes de fechar o PostgreSQL.
+4. Validar Pipeline ETL/RAG em Python (etl_rag/)
 Verifique a sintaxe dos scripts sem executar chamadas externas desnecessarias:
 
-python -m py_compile chunker.py buscador.py testes_vetor.py
-Execute o script de chunking local (chunker.py) e confirme que os chunks sao gerados sem erros a partir de politicas.txt.
+python -m py_compile *.py
+Se houver testes automatizados em Python, execute:
 
-Caso existam testes com pytest, execute pytest -v.
-
+pytest -v
 5. Reportar Resultado
 Apresente um resumo objetivo contendo:
 
-Quais comandos ou rotas foram executados.
+Quais comandos, suites ou rotas foram executados.
 O que passou e o que falhou (incluindo a mensagem de erro exata em caso de falha).
 A causa provavel e o proximo passo sugerido caso algum teste quebre.
 Cuidados e Armadilhas
-Variavel global de banco (db) nos testes Go: O go test nao executa a funcao main(). Se um teste chamar funcoes que acessam o GORM sem inicializar o banco, ocorrera panic por ponteiro nulo. Testes unitarios puros devem validar logica isolada ou inicializar um banco SQLite em memoria (:memory:).
-Banco local sujo: Evite rodar testes end-to-end que alterem o pedidos.db de desenvolvimento sem avisar ou limpar os dados criados.
-Comandos no PowerShell (Windows): Ao testar endpoints via terminal Windows, prefira Invoke-RestMethod ou Invoke-WebRequest com aspas simples no -Body em vez de curl com escape complexo de barras.
+Ordem do Graceful Shutdown: Nunca feche o banco antes de drenar o BuscaWorker, senao eventos em buffer serao perdidos ou causarao erro de conexao fechada.
+Testes Go isolados: Testes unitarios de service, repository e handlers devem usar SQLite em memoria (:memory:) ou mocks injetados para nao alterar o banco de desenvolvimento.
+Comandos no PowerShell (Windows): Ao testar endpoints via terminal Windows, prefira Invoke-RestMethod ou Invoke-WebRequest com aspas simples no -Body em vez de curl com escape de barras.
+Rate Limiting e Retries: Ao rodar baterias repetidas contra /ia/perguntar ou /eventos/busca, considere os limites do RateLimiter para nao confundir 429 Too Many Requests com falha de aplicacao.

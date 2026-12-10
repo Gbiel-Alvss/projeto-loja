@@ -48,7 +48,7 @@ func setupTestEnv(t *testing.T) *testEnv {
 		t.Fatalf("erro ao abrir banco em memória: %v", err)
 	}
 
-	if err := testDB.AutoMigrate(&Pedido{}, &Item{}, &MensagemSessao{}, &ChunkPolitica{}, &OutboxEvent{}); err != nil {
+	if err := testDB.AutoMigrate(&Pedido{}, &Item{}, &MensagemSessao{}, &ChunkPolitica{}, &OutboxEvent{}, &EventoBusca{}); err != nil {
 		t.Fatalf("erro ao migrar schema: %v", err)
 	}
 

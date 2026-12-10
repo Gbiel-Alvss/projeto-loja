@@ -2,7 +2,33 @@
 
 Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 
-## [Unreleased] - 2026-12-09
+## [Unreleased] - 2026-12-10
+
+### Adicionado
+- **Analytics de Buscas — Modelagem, Migration e Repository (`api_gin/`):**
+  - Structs `EventoBusca`, `EventoBuscaRequest` (`binding:"required,max=100"`) e `TendenciaResultado` em `models.go`.
+  - Migration SQL `0005_evento_buscas` (`up`/`down`) criando a tabela `evento_buscas` com índices em `termo` e `created_at`.
+  - Interface `EventoBuscaRepository` e métodos `SalvarEventos` (inserção em lote) e `BuscarTendencias` (`GROUP BY termo`, `ORDER BY total_buscas DESC`, média de resultados, janela de dias, limite e filtro `semResultado`) em `repository.go`.
+- **Fila Assíncrona e Worker (`api_gin/busca_worker.go`):**
+  - `BuscaWorker` com canal com buffer (`1000`), normalização de termo (`TrimSpace` + `ToLower`), enfileiramento não-bloqueante (`select`/`default` com `slog.Warn` quando cheio) e persistência em lote com `context.WithTimeout` próprio.
+- **Rotas HTTP, RBAC e Swagger (`api_gin/`):**
+  - RBAC com `authRBACMiddleware` e `requireRoles`, suportando `API_AUTH_KEY` (`admin`), `API_KEY_MARKETING` (`marketing`), `API_KEY_FINANCEIRO` (`financeiro`) e `API_AUTH_KEYS`.
+  - Rota `POST /eventos/busca` respondendo `202 Accepted` com validação de JSON e rate limiting configurável (`RATE_LIMIT_EVENTOS_PER_MIN`).
+  - Rota `GET /analytics/tendencias` (`dias`, `limite` com teto `50` e `sem_resultado`) restrita aos perfis `marketing` e `admin`.
+  - Anotações Swagger adicionadas e documentação regenerada em `api_gin/docs/`.
+- **Agente IA e Servidor MCP (`api_gin/agent.go`, `api_gin/mcp_server.go`):**
+  - Nova tool `obter_tendencias_busca` (com struct `TendenciasArgs`, padrões seguros e delegação ao `LojaService`) disponível tanto no Tool Calling do agente quanto no servidor MCP.
+- **Testes Automatizados:**
+  - Novos testes unitários e `httptest` em SQLite `:memory:` (`busca_repository_test.go`, `busca_worker_test.go`, `busca_handlers_test.go` e `agent_test.go`), validados com `go test -race -count=1 ./...` sem condições de corrida.
+
+### Alterado
+- Graceful shutdown em `api_gin/main.go` (`encerrarRecursos`) atualizado para fechar o canal do `BuscaWorker` e aguardar via `sync.WaitGroup` a drenagem completa dos eventos pendentes antes de fechar a conexão com o PostgreSQL.
+- `api_gin/.env.example` atualizado com as novas variáveis de RBAC e rate limit de eventos.
+
+### Corrigido
+- `api_gin/migrations/0001_initial_schema.up.sql` atualizado com `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` (`external_id`, `content_hash`, `source`, `secao`) para compatibilidade com bancos PostgreSQL pré-existentes.
+
+## [2026-12-09]
 
 ### Adicionado
 - **API de Pedidos & Webhooks (`api_gin/`):**

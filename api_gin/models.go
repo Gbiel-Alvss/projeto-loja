@@ -143,3 +143,27 @@ type RespostaPoliticas struct {
 	Mensagem   string              `json:"mensagem,omitempty"`
 	Trechos    []ResultadoPolitica `json:"trechos,omitempty"`
 }
+
+type EventoBusca struct {
+	ID                    int64     `json:"id" gorm:"primaryKey"`
+	Termo                 string    `json:"termo" gorm:"size:100;not null;index"`
+	ResultadosEncontrados int       `json:"resultados_encontrados" gorm:"not null;default:0"`
+	Categoria             string    `json:"categoria,omitempty" gorm:"size:100"`
+	CreatedAt             time.Time `json:"created_at" gorm:"index"`
+}
+
+func (EventoBusca) TableName() string {
+	return "evento_buscas"
+}
+
+type EventoBuscaRequest struct {
+	Termo                 string `json:"termo" binding:"required,max=100"`
+	ResultadosEncontrados int    `json:"resultados_encontrados" binding:"gte=0"`
+	Categoria             string `json:"categoria,omitempty" binding:"max=100"`
+}
+
+type TendenciaResultado struct {
+	Termo           string  `json:"termo"`
+	TotalBuscas     int64   `json:"total_buscas"`
+	MediaResultados float64 `json:"media_resultados"`
+}

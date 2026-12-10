@@ -21,6 +21,8 @@ func TestMigrationsFS_ContemArquivosUpEDown(t *testing.T) {
 		"migrations/0003_outbox_events.down.sql",
 		"migrations/0004_rag_fts_tsvector.up.sql",
 		"migrations/0004_rag_fts_tsvector.down.sql",
+		"migrations/0005_evento_buscas.up.sql",
+		"migrations/0005_evento_buscas.down.sql",
 	}
 
 	for _, caminho := range arquivosEsperados {

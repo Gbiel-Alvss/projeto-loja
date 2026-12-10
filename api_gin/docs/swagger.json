@@ -8,6 +8,143 @@
     },
     "basePath": "/",
     "paths": {
+        "/analytics/tendencias": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Retorna os termos mais buscados no período informado. Requer perfil marketing ou admin.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "analytics"
+                ],
+                "summary": "Consultar tendências de busca",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Janela de dias para análise (padrão 7)",
+                        "name": "dias",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Máximo de termos retornados (padrão 10, teto 50)",
+                        "name": "limite",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Se true, filtra apenas buscas com 0 resultados",
+                        "name": "sem_resultado",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/eventos/busca": {
+            "post": {
+                "description": "Valida e enfileira de forma assíncrona um evento de busca do catálogo, respondendo imediatamente 202 Accepted.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "analytics"
+                ],
+                "summary": "Registrar evento de busca",
+                "parameters": [
+                    {
+                        "description": "Dados do evento de busca",
+                        "name": "evento",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/main.EventoBuscaRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/faturamento": {
             "get": {
                 "security": [
@@ -418,6 +555,26 @@
             "properties": {
                 "status": {
                     "type": "string"
+                }
+            }
+        },
+        "main.EventoBuscaRequest": {
+            "type": "object",
+            "required": [
+                "termo"
+            ],
+            "properties": {
+                "categoria": {
+                    "type": "string",
+                    "maxLength": 100
+                },
+                "resultados_encontrados": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "termo": {
+                    "type": "string",
+                    "maxLength": 100
                 }
             }
         },

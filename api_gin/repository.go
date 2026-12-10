@@ -12,6 +12,13 @@ import (
 	"gorm.io/gorm/clause"
 )
 
+type EventoBuscaRepository interface {
+	SalvarEventos(ctx context.Context, eventos []EventoBusca) error
+	BuscarTendencias(ctx context.Context, dias int, limite int, semResultado bool) ([]TendenciaResultado, error)
+}
+
+var _ EventoBuscaRepository = (*PedidoRepository)(nil)
+
 type PedidoRepository struct {
 	db *gorm.DB
 }
@@ -312,4 +319,44 @@ func (r *PedidoRepository) SalvarTurnoSessao(ctx context.Context, sessionID, per
 	return r.dbCtx(ctx).Transaction(func(tx *gorm.DB) error {
 		return tx.Create(&registros).Error
 	})
+}
+
+func (r *PedidoRepository) SalvarEventos(ctx context.Context, eventos []EventoBusca) error {
+	if r == nil || r.db == nil || len(eventos) == 0 {
+		return nil
+	}
+	return r.dbCtx(ctx).Create(&eventos).Error
+}
+
+func (r *PedidoRepository) BuscarTendencias(ctx context.Context, dias int, limite int, semResultado bool) ([]TendenciaResultado, error) {
+	if r == nil || r.db == nil {
+		return nil, nil
+	}
+	if dias <= 0 {
+		dias = 7
+	}
+	if limite <= 0 {
+		limite = 10
+	}
+
+	desde := time.Now().Add(-time.Duration(dias) * 24 * time.Hour)
+	query := r.dbCtx(ctx).
+		Model(&EventoBusca{}).
+		Select("termo, COUNT(*) AS total_buscas, COALESCE(AVG(resultados_encontrados), 0) AS media_resultados").
+		Where("created_at >= ?", desde)
+
+	if semResultado {
+		query = query.Where("resultados_encontrados = 0")
+	}
+
+	var resultados []TendenciaResultado
+	err := query.
+		Group("termo").
+		Order("total_buscas DESC").
+		Limit(limite).
+		Scan(&resultados).Error
+	if err != nil {
+		return nil, err
+	}
+	return resultados, nil
 }

@@ -50,9 +50,17 @@ func contextoReq(c *gin.Context, extras ...any) []any {
 }
 
 func authMiddleware(expectedKey string) gin.HandlerFunc {
+	roles := map[string]string{}
+	if expectedKey != "" {
+		roles[expectedKey] = "admin"
+	}
+	return authRBACMiddleware(roles)
+}
+
+func authRBACMiddleware(keyRoles map[string]string) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if expectedKey == "" {
-			slog.Warn("acesso não autorizado: chave de API não configurada", contextoReq(c)...)
+		if len(keyRoles) == 0 {
+			slog.Warn("acesso não autorizado: nenhuma chave de API configurada", contextoReq(c)...)
 			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Não autorizado"})
 			return
 		}
@@ -65,12 +73,43 @@ func authMiddleware(expectedKey string) gin.HandlerFunc {
 			}
 		}
 
-		if providedKey == "" || subtle.ConstantTimeCompare([]byte(providedKey), []byte(expectedKey)) != 1 {
+		if providedKey == "" {
 			slog.Warn("acesso não autorizado", contextoReq(c)...)
 			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Não autorizado"})
 			return
 		}
 
+		matchedRole := ""
+		for expectedKey, role := range keyRoles {
+			if expectedKey != "" && subtle.ConstantTimeCompare([]byte(providedKey), []byte(expectedKey)) == 1 {
+				matchedRole = strings.ToLower(strings.TrimSpace(role))
+			}
+		}
+
+		if matchedRole == "" {
+			slog.Warn("acesso não autorizado", contextoReq(c)...)
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Não autorizado"})
+			return
+		}
+
+		c.Set("user_role", matchedRole)
+		c.Next()
+	}
+}
+
+func requireRoles(allowed ...string) gin.HandlerFunc {
+	permitidos := make(map[string]bool, len(allowed))
+	for _, r := range allowed {
+		permitidos[strings.ToLower(strings.TrimSpace(r))] = true
+	}
+
+	return func(c *gin.Context) {
+		role := strings.ToLower(strings.TrimSpace(c.GetString("user_role")))
+		if !permitidos[role] {
+			slog.Warn("acesso negado por perfil", contextoReq(c, "role", role)...)
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "Acesso negado para o perfil atual"})
+			return
+		}
 		c.Next()
 	}
 }
@@ -514,4 +553,100 @@ func (h *LojaHandler) perguntarIAHandler(c *gin.Context) {
 	slog.Info("resposta recebida da IA", contextoReq(c, "session_id", req.SessionID, "response_len", len(resposta))...)
 
 	c.JSON(http.StatusOK, resposta)
+}
+
+// registrarEventoBuscaHandler godoc
+// @Summary      Registrar evento de busca
+// @Description  Valida e enfileira de forma assíncrona um evento de busca do catálogo, respondendo imediatamente 202 Accepted.
+// @Tags         analytics
+// @Accept       json
+// @Produce      json
+// @Param        evento  body      EventoBuscaRequest  true  "Dados do evento de busca"
+// @Success      202     {object}  map[string]string
+// @Failure      400     {object}  map[string]string
+// @Failure      429     {object}  map[string]string
+// @Router       /eventos/busca [post]
+func (h *LojaHandler) registrarEventoBuscaHandler(c *gin.Context) {
+	var req EventoBuscaRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	h.service.RegistrarBusca(EventoBusca{
+		Termo:                 req.Termo,
+		ResultadosEncontrados: req.ResultadosEncontrados,
+		Categoria:             req.Categoria,
+	})
+
+	c.JSON(http.StatusAccepted, gin.H{
+		"status": "accepted",
+	})
+}
+
+// tendenciasBuscaHandler godoc
+// @Summary      Consultar tendências de busca
+// @Description  Retorna os termos mais buscados no período informado. Requer perfil marketing ou admin.
+// @Tags         analytics
+// @Produce      json
+// @Security     ApiKeyAuth
+// @Param        dias           query     int   false  "Janela de dias para análise (padrão 7)"
+// @Param        limite         query     int   false  "Máximo de termos retornados (padrão 10, teto 50)"
+// @Param        sem_resultado  query     bool  false  "Se true, filtra apenas buscas com 0 resultados"
+// @Success      200            {object}  map[string]any
+// @Failure      400            {object}  map[string]string
+// @Failure      401            {object}  map[string]string
+// @Failure      403            {object}  map[string]string
+// @Failure      500            {object}  map[string]string
+// @Router       /analytics/tendencias [get]
+func (h *LojaHandler) tendenciasBuscaHandler(c *gin.Context) {
+	dias := 7
+	if rawDias := strings.TrimSpace(c.Query("dias")); rawDias != "" {
+		parsed, err := strconv.Atoi(rawDias)
+		if err != nil || parsed <= 0 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Parâmetro 'dias' deve ser um inteiro positivo"})
+			return
+		}
+		dias = parsed
+	}
+
+	limite := 10
+	if rawLimite := strings.TrimSpace(c.Query("limite")); rawLimite != "" {
+		parsed, err := strconv.Atoi(rawLimite)
+		if err != nil || parsed <= 0 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Parâmetro 'limite' deve ser um inteiro positivo"})
+			return
+		}
+		if parsed > 50 {
+			parsed = 50
+		}
+		limite = parsed
+	}
+
+	semResultado := false
+	if rawSem := strings.TrimSpace(c.Query("sem_resultado")); rawSem != "" {
+		parsed, err := strconv.ParseBool(rawSem)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Parâmetro 'sem_resultado' deve ser booleano (true/false)"})
+			return
+		}
+		semResultado = parsed
+	}
+
+	tendencias, err := h.service.BuscarTendencias(c.Request.Context(), dias, limite, semResultado)
+	if err != nil {
+		slog.Error("erro ao consultar tendências de busca", contextoReq(c, "err", err)...)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Erro interno ao consultar tendências"})
+		return
+	}
+	if tendencias == nil {
+		tendencias = []TendenciaResultado{}
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"dias":          dias,
+		"limite":        limite,
+		"sem_resultado": semResultado,
+		"tendencias":    tendencias,
+	})
 }

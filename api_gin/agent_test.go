@@ -479,3 +479,106 @@ func TestEnviarChatStream_ParseiaSSEEToolCalls(t *testing.T) {
 		t.Fatalf("deltas=%+v msg=%+v", deltas, msg)
 	}
 }
+
+func TestAgenteEMCP_ObterTendenciasBusca(t *testing.T) {
+	env := setupTestEnv(t)
+	ctx := context.Background()
+
+	agora := time.Now()
+	if err := env.repo.SalvarEventos(ctx, []EventoBusca{
+		{Termo: "placa de video rtx", ResultadosEncontrados: 0, CreatedAt: agora.Add(-1 * time.Hour)},
+		{Termo: "placa de video rtx", ResultadosEncontrados: 0, CreatedAt: agora.Add(-2 * time.Hour)},
+		{Termo: "mousepad", ResultadosEncontrados: 5, CreatedAt: agora.Add(-1 * time.Hour)},
+	}); err != nil {
+		t.Fatalf("falha ao salvar eventos: %v", err)
+	}
+
+	// 1. Confirma declaração da tool no catálogo do agente
+	encontrou := false
+	for _, tool := range ferramentasLoja() {
+		if tool.Function.Name == "obter_tendencias_busca" {
+			encontrou = true
+			break
+		}
+	}
+	if !encontrou {
+		t.Fatalf("esperava tool obter_tendencias_busca em ferramentasLoja()")
+	}
+
+	// 2. Fluxo completo do AgenteIA chamando a tool obter_tendencias_busca
+	chamadas := 0
+	var payloadToolRecebido string
+	env.agente.enviarChat = func(_ context.Context, req ChatRequest) (ChatResponde, error) {
+		chamadas++
+		if chamadas == 1 {
+			return ChatResponde{
+				Choices: []Choice{{
+					Message: Message{
+						Role: "assistant",
+						ToolCalls: []ToolCall{{
+							ID:   "call_tendencias_1",
+							Type: "function",
+							Function: FunctionCall{
+								Name:      "obter_tendencias_busca",
+								Arguments: `{"dias":7,"limite":100,"sem_resultado":true}`,
+							},
+						}},
+					},
+				}},
+			}, nil
+		}
+		for _, m := range req.Messages {
+			if m.Role == "tool" && m.ToolCallID == "call_tendencias_1" {
+				payloadToolRecebido = m.Content
+			}
+		}
+		return ChatResponde{
+			Choices: []Choice{{
+				Message: Message{
+					Role:    "assistant",
+					Content: "O termo mais buscado sem resultado nos últimos 7 dias foi placa de video rtx (2 buscas).",
+				},
+			}},
+		}, nil
+	}
+
+	resp, err := env.agente.Executar(ctx, "Quais os termos mais buscados nos últimos 7 dias sem resultado?", "")
+	if err != nil {
+		t.Fatalf("erro inesperado no agente: %v", err)
+	}
+	if !strings.Contains(resp, "placa de video rtx") {
+		t.Fatalf("resposta inesperada do agente: %q", resp)
+	}
+	if !strings.Contains(payloadToolRecebido, `"placa de video rtx"`) || !strings.Contains(payloadToolRecebido, `"limite":50`) {
+		t.Fatalf("esperava resultado filtrado com teto limite=50, obteve: %s", payloadToolRecebido)
+	}
+	if strings.Contains(payloadToolRecebido, `"mousepad"`) {
+		t.Fatalf("não esperava 'mousepad' quando sem_resultado=true: %s", payloadToolRecebido)
+	}
+
+	// 3. Verifica argumentos vazios (padrões seguros) e JSON inválido
+	padrao := env.agente.executarTool(ctx, "obter_tendencias_busca", "")
+	if !strings.Contains(padrao, `"dias":7`) || !strings.Contains(padrao, `"limite":10`) {
+		t.Fatalf("esperava padrões dias=7 e limite=10, obteve: %s", padrao)
+	}
+	invalido := env.agente.executarTool(ctx, "obter_tendencias_busca", "{invalido")
+	if !strings.Contains(invalido, `"erro"`) {
+		t.Fatalf("esperava erro estruturado para JSON inválido, obteve: %s", invalido)
+	}
+
+	// 4. Verifica registro e execução no servidor MCP
+	s := construirServidorMCP(env.service, env.agente.gerarEmbedding)
+	toolMCP := s.GetTool("obter_tendencias_busca")
+	if toolMCP == nil {
+		t.Fatalf("esperava tool obter_tendencias_busca registrada no servidor MCP")
+	}
+	resMCP, err := toolMCP.Handler(ctx, mcp.CallToolRequest{
+		Params: mcp.CallToolParams{
+			Name:      "obter_tendencias_busca",
+			Arguments: map[string]any{"dias": float64(7), "limite": float64(5), "sem_resultado": true},
+		},
+	})
+	if err != nil || resMCP == nil || len(resMCP.Content) == 0 {
+		t.Fatalf("erro inesperado no handler MCP: res=%+v err=%v", resMCP, err)
+	}
+}

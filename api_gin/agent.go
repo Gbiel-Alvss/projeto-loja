@@ -131,6 +131,12 @@ func NovoAgenteIA(service *LojaService) *AgenteIA {
 	}
 }
 
+type TendenciasArgs struct {
+	Dias         int  `json:"dias"`
+	Limite       int  `json:"limite"`
+	SemResultado bool `json:"sem_resultado"`
+}
+
 func erroToolJSON(mensagem string) string {
 	bytesJSON, _ := json.Marshal(map[string]string{"erro": mensagem})
 	return string(bytesJSON)
@@ -194,6 +200,30 @@ func ferramentasLoja() []Tool {
 				},
 			},
 		},
+		{
+			Type: "function",
+			Function: FunctionDefinition{
+				Name:        "obter_tendencias_busca",
+				Description: "Quando usar: perguntas sobre termos mais buscados pelos clientes, tendências de pesquisa, demanda reprimida ou buscas sem resultado na loja. Retorna JSON com dias, limite, sem_resultado e a lista de termos com total_buscas e media_resultados. Todos os parâmetros são opcionais (padrões: dias=7, limite=10, sem_resultado=false).",
+				Parameters: map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"dias": map[string]any{
+							"type":        "integer",
+							"description": "Janela de dias para análise (padrão 7).",
+						},
+						"limite": map[string]any{
+							"type":        "integer",
+							"description": "Quantidade máxima de termos retornados (padrão 10, teto 50).",
+						},
+						"sem_resultado": map[string]any{
+							"type":        "boolean",
+							"description": "Se true, filtra apenas buscas com 0 resultados (demanda reprimida). Padrão false.",
+						},
+					},
+				},
+			},
+		},
 	}
 }
 
@@ -245,9 +275,49 @@ func (a *AgenteIA) executarTool(ctx context.Context, nome string, argumentosJSON
 		}
 		return executarConsultaPoliticasJSON(ctx, a.service, a.gerarEmbedding, args.Pergunta)
 
+	case "obter_tendencias_busca":
+		var args TendenciasArgs
+		if strings.TrimSpace(argumentosJSON) != "" {
+			if err := json.Unmarshal([]byte(argumentosJSON), &args); err != nil {
+				return erroToolJSON("parâmetros inválidos para obter_tendencias_busca")
+			}
+		}
+		return executarTendenciasBuscaJSON(ctx, a.service, args)
+
 	default:
 		return erroToolJSON(fmt.Sprintf("ferramenta desconhecida: %s", nome))
 	}
+}
+
+func executarTendenciasBuscaJSON(ctx context.Context, service *LojaService, args TendenciasArgs) string {
+	if args.Dias <= 0 {
+		args.Dias = 7
+	}
+	if args.Limite <= 0 {
+		args.Limite = 10
+	}
+	if args.Limite > 50 {
+		args.Limite = 50
+	}
+
+	tendencias, err := service.BuscarTendencias(ctx, args.Dias, args.Limite, args.SemResultado)
+	if err != nil {
+		return erroToolJSON("falha ao consultar tendências de busca")
+	}
+	if tendencias == nil {
+		tendencias = []TendenciaResultado{}
+	}
+
+	bytesJSON, err := json.Marshal(map[string]any{
+		"dias":          args.Dias,
+		"limite":        args.Limite,
+		"sem_resultado": args.SemResultado,
+		"tendencias":    tendencias,
+	})
+	if err != nil {
+		return erroToolJSON("falha ao serializar tendências de busca")
+	}
+	return string(bytesJSON)
 }
 
 func executarConsultaPoliticasJSON(
