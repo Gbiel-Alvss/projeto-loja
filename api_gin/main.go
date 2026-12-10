@@ -114,6 +114,22 @@ func setupRouterComIdentidades(
 	iaLimiter, eventosLimiter *RateLimiter,
 	corsOrigins ...string,
 ) *gin.Engine {
+	webhookSecrets := map[string]string{}
+	if webhookSecret != "" {
+		webhookSecrets[defaultTenantID] = webhookSecret
+	}
+	return setupRouterCompleto(h, identities, tenantPublicKeys, webhookSecret, webhookSecrets, iaLimiter, eventosLimiter, corsOrigins...)
+}
+
+func setupRouterCompleto(
+	h *LojaHandler,
+	identities map[string]AuthIdentity,
+	tenantPublicKeys map[string]string,
+	webhookSecret string,
+	webhookSecrets map[string]string,
+	iaLimiter, eventosLimiter *RateLimiter,
+	corsOrigins ...string,
+) *gin.Engine {
 	if len(corsOrigins) == 0 {
 		corsOrigins = []string{defaultCORSOrigin}
 	}
@@ -123,6 +139,7 @@ func setupRouterComIdentidades(
 	r.GET("/metrics", gin.WrapH(appMetrics.Handler()))
 	r.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 	r.POST("/eventos/busca", tenantKeyMiddleware(tenantPublicKeys), rateLimitMiddleware(eventosLimiter), h.registrarEventoBuscaHandler)
+	r.POST("/webhooks/pedidos/:provedor", webhookHMACMiddleware(webhookSecrets), rateLimitMiddleware(eventosLimiter), h.webhookPedidoHandler)
 
 	protegidas := r.Group("/")
 	protegidas.Use(authRBACMiddleware(identities))
@@ -185,7 +202,7 @@ func main() {
 	iaLimiter := NovoRateLimiter(cfg.RateLimitIAPerMin, time.Minute)
 	eventosLimiter := NovoRateLimiter(cfg.RateLimitEventosPerMin, time.Minute)
 
-	r := setupRouterComIdentidades(handler, cfg.APIIdentities, cfg.TenantPublicKeys, cfg.WebhookSecret, iaLimiter, eventosLimiter, cfg.CORSAllowedOrigins...)
+	r := setupRouterCompleto(handler, cfg.APIIdentities, cfg.TenantPublicKeys, cfg.WebhookSecret, cfg.WebhookSecrets, iaLimiter, eventosLimiter, cfg.CORSAllowedOrigins...)
 	srv := &http.Server{
 		Addr:    ":" + cfg.Port,
 		Handler: r,

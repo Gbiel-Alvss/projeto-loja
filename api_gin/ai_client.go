@@ -194,28 +194,53 @@ func executarChatStreamComCliente(
 		return Message{}, err
 	}
 
-	httpReq, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewBuffer(dadosJSON))
-	if err != nil {
-		return Message{}, err
-	}
-	httpReq.Header.Set("Authorization", "Bearer "+apiKey)
-	httpReq.Header.Set("Content-Type", "application/json")
-	httpReq.Header.Set("Accept", "text/event-stream")
+	var ultimoErro error
+	for tentativa := 0; tentativa < maxTentativasHTTP; tentativa++ {
+		if err := ctx.Err(); err != nil {
+			return Message{}, err
+		}
 
-	resp, err := client.Do(httpReq)
-	if err != nil {
-		appMetrics.ObservarErroLLM("chat_stream", "network")
-		return Message{}, err
-	}
-	defer resp.Body.Close()
+		httpReq, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewBuffer(dadosJSON))
+		if err != nil {
+			return Message{}, err
+		}
+		httpReq.Header.Set("Authorization", "Bearer "+apiKey)
+		httpReq.Header.Set("Content-Type", "application/json")
+		httpReq.Header.Set("Accept", "text/event-stream")
 
-	if resp.StatusCode != http.StatusOK {
-		appMetrics.ObservarErroLLM("chat_stream", strconv.Itoa(resp.StatusCode))
-		corpoErro, _ := io.ReadAll(resp.Body)
-		return Message{}, fmt.Errorf("status %d da Google: %s", resp.StatusCode, string(corpoErro))
+		resp, err := client.Do(httpReq)
+		if err != nil {
+			if ctx.Err() != nil {
+				appMetrics.ObservarErroLLM("chat_stream", "canceled")
+				return Message{}, ctx.Err()
+			}
+			appMetrics.ObservarErroLLM("chat_stream", "network")
+			ultimoErro = err
+		} else if resp.StatusCode == http.StatusOK {
+			defer resp.Body.Close()
+			return lerStreamSSEChat(ctx, resp.Body, onDelta)
+		} else {
+			appMetrics.ObservarErroLLM("chat_stream", strconv.Itoa(resp.StatusCode))
+			corpoErro, _ := io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
+			ultimoErro = fmt.Errorf("status %d da Google: %s", resp.StatusCode, string(corpoErro))
+			if resp.StatusCode != http.StatusTooManyRequests && resp.StatusCode != http.StatusServiceUnavailable {
+				return Message{}, ultimoErro
+			}
+		}
+
+		if tentativa < maxTentativasHTTP-1 {
+			timer := time.NewTimer(backoffBaseHTTP * time.Duration(1<<tentativa))
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return Message{}, ctx.Err()
+			case <-timer.C:
+			}
+		}
 	}
 
-	return lerStreamSSEChat(ctx, resp.Body, onDelta)
+	return Message{}, ultimoErro
 }
 
 func lerStreamSSEChat(ctx context.Context, r io.Reader, onDelta func(string) error) (Message, error) {

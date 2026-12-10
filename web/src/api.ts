@@ -66,6 +66,23 @@ export async function assinarHMAC(body: string, secret: string): Promise<string>
     .join('')
 }
 
+export async function assinarHMACBase64(body: string, secret: string): Promise<string> {
+  const enc = new TextEncoder()
+  const key = await crypto.subtle.importKey(
+    'raw',
+    enc.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  )
+  const sig = await crypto.subtle.sign('HMAC', key, enc.encode(body))
+  let binary = ''
+  for (const byte of new Uint8Array(sig)) {
+    binary += String.fromCharCode(byte)
+  }
+  return btoa(binary)
+}
+
 export async function apiRequest<T>(
   path: string,
   options: {

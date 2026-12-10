@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"strings"
 	"time"
@@ -90,6 +91,105 @@ func (r *PedidoRepository) SalvarPedido(ctx context.Context, p *Pedido) error {
 		}
 		return registrarEventoOutboxTx(tx, tenantID, "pedido.criado", p.ID, p)
 	})
+}
+
+func (r *PedidoRepository) ProcessarPedidoWebhook(ctx context.Context, input PedidoWebhookInput) (Pedido, string, error) {
+	tenantID, err := exigirTenantID(ctx)
+	if err != nil {
+		return Pedido{}, "", err
+	}
+	extID := strings.TrimSpace(input.ExternalID)
+	if extID == "" {
+		return Pedido{}, "", gorm.ErrInvalidData
+	}
+
+	novoStatus := normalizarStatusWebhook(input.Status)
+	var resultado Pedido
+	var acao string
+
+	executar := func() error {
+		return r.dbCtx(ctx).Transaction(func(tx *gorm.DB) error {
+			var existente Pedido
+			errBusca := tx.Preload("Itens").
+				Where("tenant_id = ? AND external_id = ?", tenantID, extID).
+				First(&existente).Error
+
+			if errBusca != nil && !errors.Is(errBusca, gorm.ErrRecordNotFound) {
+				return errBusca
+			}
+
+			if errors.Is(errBusca, gorm.ErrRecordNotFound) {
+				extCopy := extID
+				novo := Pedido{
+					TenantID:   tenantID,
+					ExternalID: &extCopy,
+					Cliente:    input.Cliente,
+					Status:     novoStatus,
+					Itens: []Item{
+						{
+							Nome:  input.Produto,
+							Preco: input.ValorCentavos,
+						},
+					},
+				}
+				if err := tx.Create(&novo).Error; err != nil {
+					return err
+				}
+				if err := registrarEventoOutboxTx(tx, tenantID, "pedido.criado", novo.ID, map[string]any{
+					"pedido_id":   novo.ID,
+					"tenant_id":   tenantID,
+					"external_id": extID,
+					"status":      novo.Status,
+					"provedor":    input.Provedor,
+				}); err != nil {
+					return err
+				}
+				resultado = novo
+				acao = "criado"
+				return nil
+			}
+
+			if existente.Status == novoStatus {
+				resultado = existente
+				acao = "duplicado"
+				return nil
+			}
+
+			statusAnterior := existente.Status
+			if err := tx.Model(&existente).Where("tenant_id = ?", tenantID).Update("status", novoStatus).Error; err != nil {
+				return err
+			}
+			existente.Status = novoStatus
+			if err := registrarEventoOutboxTx(tx, tenantID, "pedido.atualizado", existente.ID, map[string]any{
+				"pedido_id":       existente.ID,
+				"tenant_id":       tenantID,
+				"external_id":     extID,
+				"status_anterior": statusAnterior,
+				"status":          novoStatus,
+				"provedor":        input.Provedor,
+			}); err != nil {
+				return err
+			}
+			resultado = existente
+			acao = "atualizado"
+			return nil
+		})
+	}
+
+	if err := executar(); err != nil {
+		// Trata corrida concorrente de dois webhooks idênticos no mesmo (tenant_id, external_id)
+		if existente, achou := r.BuscarPedidoPorExternalID(ctx, extID); achou {
+			if existente.Status == novoStatus {
+				return existente, "duplicado", nil
+			}
+			if retryErr := executar(); retryErr == nil {
+				return resultado, acao, nil
+			}
+		}
+		return Pedido{}, "", err
+	}
+
+	return resultado, acao, nil
 }
 
 func (r *PedidoRepository) ListarPedidos(ctx context.Context) []Pedido {

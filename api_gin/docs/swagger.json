@@ -663,6 +663,102 @@
                     }
                 }
             }
+        },
+        "/webhooks/pedidos/{provedor}": {
+            "post": {
+                "description": "Autentica via HMAC-SHA256 em tempo constante (generic: X-Webhook-Signature hex, shopify: X-Shopify-Hmac-Sha256 base64, woocommerce: X-Wc-Webhook-Signature base64) e registra/atualiza pedido do tenant.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "webhooks"
+                ],
+                "summary": "Receber webhook de pedido",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Provedor do webhook (generic, shopify, woocommerce)",
+                        "name": "provedor",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Identificador do tenant (padrão: default)",
+                        "name": "X-Tenant-ID",
+                        "in": "header"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Assinatura HMAC-SHA256 hex (generic)",
+                        "name": "X-Webhook-Signature",
+                        "in": "header"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Assinatura HMAC-SHA256 base64 (shopify)",
+                        "name": "X-Shopify-Hmac-Sha256",
+                        "in": "header"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Assinatura HMAC-SHA256 base64 (woocommerce)",
+                        "name": "X-Wc-Webhook-Signature",
+                        "in": "header"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Timestamp opcional (Unix segundos ou RFC3339) para proteção contra replay",
+                        "name": "X-Webhook-Timestamp",
+                        "in": "header"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/main.ReciboResposta"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
         }
     },
     "definitions": {

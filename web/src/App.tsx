@@ -4,8 +4,9 @@ import { AnalyticsTab } from './components/AnalyticsTab'
 import { ChatIATab } from './components/ChatIATab'
 import { PedidosTab } from './components/PedidosTab'
 import { SimuladorBuscaTab } from './components/SimuladorBuscaTab'
+import { SimuladorWebhookTab } from './components/SimuladorWebhookTab'
 
-type Tab = 'pedidos' | 'analytics' | 'simulador' | 'chat'
+type Tab = 'pedidos' | 'analytics' | 'simulador' | 'webhooks' | 'chat'
 
 const STORAGE_API_KEY = 'loja_api_key'
 const STORAGE_TENANT_KEY = 'loja_tenant_key'
@@ -146,6 +147,7 @@ export default function App() {
               ['pedidos', 'Pedidos'],
               ['analytics', 'Financeiro & Tendências'],
               ['simulador', 'Simulador de Busca'],
+              ['webhooks', 'Webhooks (HMAC)'],
               ['chat', 'Chat IA (SSE)'],
             ] as [Tab, string][]
           ).map(([id, label]) => (
@@ -167,6 +169,9 @@ export default function App() {
         {tab === 'pedidos' && <PedidosTab apiKey={apiKey.trim()} webhookSecret={webhookSecret} />}
         {tab === 'analytics' && <AnalyticsTab apiKey={apiKey.trim()} />}
         {tab === 'simulador' && <SimuladorBuscaTab tenantKey={tenantKey.trim()} />}
+        {tab === 'webhooks' && (
+          <SimuladorWebhookTab webhookSecret={webhookSecret} tenantIdPadrao={identidade?.tenant_id ?? 'default'} />
+        )}
         {tab === 'chat' && <ChatIATab apiKey={apiKey.trim()} />}
       </main>
     </div>

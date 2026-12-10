@@ -65,7 +65,7 @@ func corsMiddleware(allowedOrigins []string) gin.HandlerFunc {
 			c.Header("Access-Control-Allow-Origin", origin)
 			c.Header("Vary", "Origin")
 			c.Header("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
-			c.Header("Access-Control-Allow-Headers", "Authorization, X-API-Key, Content-Type, X-Tenant-Key, X-Request-ID")
+			c.Header("Access-Control-Allow-Headers", "Authorization, X-API-Key, Content-Type, X-Tenant-Key, X-Tenant-ID, X-Request-ID, X-Signature, X-Hub-Signature-256, X-Webhook-Signature, X-Webhook-Timestamp, X-Shopify-Hmac-Sha256, X-Wc-Webhook-Signature")
 			c.Header("Access-Control-Expose-Headers", "X-Request-ID, X-Total-Count, X-Page, X-Limit")
 		}
 

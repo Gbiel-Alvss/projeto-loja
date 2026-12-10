@@ -21,11 +21,43 @@ type Config struct {
 	APIAuthKey             string
 	APIIdentities          map[string]AuthIdentity
 	TenantPublicKeys       map[string]string
+	WebhookSecrets         map[string]string
 	CORSAllowedOrigins     []string
 	WebhookSecret          string
 	DatabaseURL            string
 	RateLimitIAPerMin      int
 	RateLimitEventosPerMin int
+}
+
+func (c Config) SegredoWebhookDoTenant(tenantID string) (string, bool) {
+	tenantID = strings.TrimSpace(tenantID)
+	if tenantID == "" {
+		tenantID = defaultTenantID
+	}
+	secret, ok := c.WebhookSecrets[tenantID]
+	return secret, ok && secret != ""
+}
+
+func construirMapaWebhookSecrets(defaultSecret string) map[string]string {
+	secrets := map[string]string{}
+	if s := strings.TrimSpace(defaultSecret); s != "" {
+		secrets[defaultTenantID] = s
+	}
+	// Formato: "tenant_a:segredo_a,tenant_b:segredo_b"
+	if raw := strings.TrimSpace(os.Getenv("WEBHOOK_SECRETS")); raw != "" {
+		for _, par := range strings.Split(raw, ",") {
+			partes := strings.SplitN(strings.TrimSpace(par), ":", 2)
+			if len(partes) != 2 {
+				continue
+			}
+			tenantID := strings.TrimSpace(partes[0])
+			secret := strings.TrimSpace(partes[1])
+			if tenantID != "" && secret != "" {
+				secrets[tenantID] = secret
+			}
+		}
+	}
+	return secrets
 }
 
 func construirCORSAllowedOrigins() []string {
@@ -159,6 +191,7 @@ func CarregarConfig() Config {
 		APIAuthKey:             authKey,
 		APIIdentities:          construirMapaIdentidades(authKey),
 		TenantPublicKeys:       construirMapaTenantPublicKeys(),
+		WebhookSecrets:         construirMapaWebhookSecrets(webhookSecret),
 		CORSAllowedOrigins:     construirCORSAllowedOrigins(),
 		WebhookSecret:          webhookSecret,
 		DatabaseURL:            databaseURL,

@@ -5,6 +5,13 @@ Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 ## [Unreleased] - 2026-12-10
 
 ### Adicionado
+- **Adaptador de Webhooks de Pedidos — Spec 005 (`api_gin/`, `web/`):**
+  - Endpoint `POST /webhooks/pedidos/:provedor` (`generic`, `shopify`, `woocommerce`) autenticado via **HMAC-SHA256 em tempo constante (`hmac.Equal`)** sobre os bytes crus (`rawBody`, com limite `1 MB` via `http.MaxBytesReader`), sem `Authorization: Bearer`, com proteção opcional contra replay via `X-Webhook-Timestamp` (`±5 min`).
+  - Suporte a segredos por tenant via `WEBHOOK_SECRETS` (`tenant_id:secret,...`, com fallback `WEBHOOK_SECRET` para `default`) em `config.go` e `.env.example`.
+  - Padrão Adapter isolado em `webhooks.go` (`PedidoWebhookInput`, conversão monetária inteira `parseValorParaCentavos` sem `float64`, `parseWebhookGeneric`, `parseWebhookShopify`, `parseWebhookWooCommerce`).
+  - Processamento transacional e idempotente por `(tenant_id, external_id)` em `repository.go` e `service.go` (`ProcessarPedidoWebhook`): grava `Pedido` + `OutboxEvent` (`pedido.criado` ou `pedido.atualizado`) na mesma `db.Transaction`, retorna `201 Created` em criações novas, `200 OK` (`duplicado` / `atualizado`) em reenvios ou mudanças de status e invalida `faturamentoCache[tenantID]` + `SemanticCache` do tenant.
+  - Nova aba **Webhooks (HMAC)** no painel web (`web/src/components/SimuladorWebhookTab.tsx`) assinando payloads no navegador via Web Crypto API (`HMAC-SHA256` hex para `generic` e base64 para `shopify`/`woocommerce`), com opção de adulterar 1 byte para testar `401`.
+  - Suíte `api_gin/webhook_test.go` cobrindo segurança HMAC, replay, provedores, idempotência, atualização de status, outbox, isolamento multi-tenant e 5 disparos concorrentes validados com `-race`.
 - **Isolamento Multi-Tenant — Spec 003 (`api_gin/`, `etl_rag/`):**
   - Entidade `Tenant` (`models.go`), utilitários de contexto (`tenant.go`: `AuthIdentity`, `ErrTenantObrigatorio`, `exigirTenantID`) e migration `0006_multi_tenancy` (`up`/`down`) criando tabela `tenants` (com tenant `'default'`), coluna `tenant_id` em `pedidos`, `evento_buscas`, `chunk_politicas`, `mensagem_sessaos` e `outbox_events`, além de índices compostos com `tenant_id` primeiro.
   - Defesa em profundidade no `repository.go` exigindo `exigirTenantID(ctx)` antes de qualquer SQL e filtrando explicitamente por `tenant_id` (incluindo `(tenant_id, session_id)` em `mensagem_sessaos`).
@@ -43,6 +50,8 @@ Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 - `api_gin/.env.example` atualizado com as novas variáveis de RBAC e rate limit de eventos.
 
 ### Corrigido
+- `api_gin/ai_client.go`: adicionado retry automático com backoff em erros `429` e `503` no cliente de streaming SSE (`executarChatStreamComCliente`).
+- `api_gin/handlers.go`: adicionados headers `X-Signature`, `X-Hub-Signature-256`, `X-Tenant-ID`, `X-Webhook-Signature`, `X-Webhook-Timestamp`, `X-Shopify-Hmac-Sha256` e `X-Wc-Webhook-Signature` em `Access-Control-Allow-Headers` no `corsMiddleware`.
 - `api_gin/migrations/0001_initial_schema.up.sql` atualizado com `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` (`external_id`, `content_hash`, `source`, `secao`) para compatibilidade com bancos PostgreSQL pré-existentes.
 
 ## [2026-12-09]

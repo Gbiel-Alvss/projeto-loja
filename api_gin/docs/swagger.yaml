@@ -548,6 +548,73 @@ paths:
       summary: Atualizar status do pedido
       tags:
       - pedidos
+  /webhooks/pedidos/{provedor}:
+    post:
+      consumes:
+      - application/json
+      description: 'Autentica via HMAC-SHA256 em tempo constante (generic: X-Webhook-Signature
+        hex, shopify: X-Shopify-Hmac-Sha256 base64, woocommerce: X-Wc-Webhook-Signature
+        base64) e registra/atualiza pedido do tenant.'
+      parameters:
+      - description: Provedor do webhook (generic, shopify, woocommerce)
+        in: path
+        name: provedor
+        required: true
+        type: string
+      - description: 'Identificador do tenant (padrão: default)'
+        in: header
+        name: X-Tenant-ID
+        type: string
+      - description: Assinatura HMAC-SHA256 hex (generic)
+        in: header
+        name: X-Webhook-Signature
+        type: string
+      - description: Assinatura HMAC-SHA256 base64 (shopify)
+        in: header
+        name: X-Shopify-Hmac-Sha256
+        type: string
+      - description: Assinatura HMAC-SHA256 base64 (woocommerce)
+        in: header
+        name: X-Wc-Webhook-Signature
+        type: string
+      - description: Timestamp opcional (Unix segundos ou RFC3339) para proteção contra
+          replay
+        in: header
+        name: X-Webhook-Timestamp
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/main.ReciboResposta'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "429":
+          description: Too Many Requests
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Receber webhook de pedido
+      tags:
+      - webhooks
 securityDefinitions:
   ApiKeyAuth:
     in: header
