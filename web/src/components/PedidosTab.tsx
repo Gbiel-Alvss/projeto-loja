@@ -256,17 +256,29 @@ export function PedidosTab({ apiKey, webhookSecret }: Props) {
                     ))}
                   </td>
                   <td className="px-4 py-3">
-                    <select
-                      value={p.status}
-                      onChange={(e) => void alterarStatus(p.pedido_id, e.target.value)}
-                      className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-100"
-                    >
-                      {STATUS_OPCOES.map((s) => (
-                        <option key={s} value={s}>
-                          {s}
-                        </option>
-                      ))}
-                    </select>
+                    <div className="flex flex-col gap-1">
+                      {p.status === 'pendente_confirmacao' && (
+                        <span className="inline-block w-fit rounded bg-amber-950 px-2 py-0.5 text-[11px] font-medium text-amber-300">
+                          SDK • pendente_confirmacao
+                        </span>
+                      )}
+                      <select
+                        value={p.status}
+                        onChange={(e) => void alterarStatus(p.pedido_id, e.target.value)}
+                        className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-100"
+                      >
+                        {p.status === 'pendente_confirmacao' && (
+                          <option value="pendente_confirmacao" disabled>
+                            pendente_confirmacao
+                          </option>
+                        )}
+                        {STATUS_OPCOES.map((s) => (
+                          <option key={s} value={s}>
+                            {s}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                   </td>
                   <td className="px-4 py-3 text-right">
                     <button

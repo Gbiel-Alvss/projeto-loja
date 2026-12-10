@@ -138,7 +138,9 @@ func setupRouterCompleto(
 	r.GET("/health", h.healthHandler)
 	r.GET("/metrics", gin.WrapH(appMetrics.Handler()))
 	r.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
+	r.GET("/sdk/loja-tracker.js", h.sdkTrackerHandler)
 	r.POST("/eventos/busca", tenantKeyMiddleware(tenantPublicKeys), rateLimitMiddleware(eventosLimiter), h.registrarEventoBuscaHandler)
+	r.POST("/eventos/pedido", tenantKeyMiddleware(tenantPublicKeys), rateLimitMiddleware(eventosLimiter), h.registrarEventoPedidoHandler)
 	r.POST("/webhooks/pedidos/:provedor", webhookHMACMiddleware(webhookSecrets), rateLimitMiddleware(eventosLimiter), h.webhookPedidoHandler)
 
 	protegidas := r.Group("/")

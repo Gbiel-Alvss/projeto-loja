@@ -21,6 +21,30 @@ definitions:
     required:
     - termo
     type: object
+  main.EventoPedidoRequest:
+    properties:
+      cliente:
+        maxLength: 150
+        type: string
+      external_id:
+        maxLength: 120
+        type: string
+      produto:
+        maxLength: 200
+        type: string
+      quantidade:
+        minimum: 1
+        type: integer
+      valor_centavos:
+        minimum: 0
+        type: integer
+    required:
+    - cliente
+    - external_id
+    - produto
+    - quantidade
+    - valor_centavos
+    type: object
   main.FaturamentoResponse:
     properties:
       total_faturado:
@@ -237,6 +261,59 @@ paths:
       summary: Registrar evento de busca
       tags:
       - analytics
+  /eventos/pedido:
+    post:
+      consumes:
+      - application/json
+      description: Captura pedido da página de confirmação do site usando X-Tenant-Key.
+        Status nasce obrigatoriamente como pendente_confirmacao com idempotência por
+        (tenant_id, external_id).
+      parameters:
+      - description: Chave pública da loja (tenant)
+        in: header
+        name: X-Tenant-Key
+        required: true
+        type: string
+      - description: Dados do pedido capturado no checkout
+        in: body
+        name: evento
+        required: true
+        schema:
+          $ref: '#/definitions/main.EventoPedidoRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "201":
+          description: Created
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "429":
+          description: Too Many Requests
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Registrar evento de pedido via SDK público
+      tags:
+      - eventos
   /faturamento:
     get:
       description: Retorna quantidade de pedidos ativos e valor total faturado em
@@ -548,6 +625,20 @@ paths:
       summary: Atualizar status do pedido
       tags:
       - pedidos
+  /sdk/loja-tracker.js:
+    get:
+      description: Retorna o snippet JavaScript loja-tracker.js embutido via go:embed
+        para captura de buscas e pedidos com X-Tenant-Key.
+      produces:
+      - application/javascript
+      responses:
+        "200":
+          description: OK
+          schema:
+            type: string
+      summary: Servir SDK JS único da loja (Buscas + Pedidos)
+      tags:
+      - sdk
   /webhooks/pedidos/{provedor}:
     post:
       consumes:

@@ -5,6 +5,11 @@ Todas as mudanças notáveis neste projeto serão documentadas neste arquivo.
 ## [Unreleased] - 2026-12-10
 
 ### Adicionado
+- **SDK JS Único do Cliente (Buscas + Pedidos) — Spec 006 (`api_gin/`, `web/`):**
+  - Endpoint público `POST /eventos/pedido` protegido por `tenantKeyMiddleware` (`X-Tenant-Key`) e `rateLimitMiddleware` (`tenant_id + IP`), com `EventoPedidoRequest` validado, status forçado `"pendente_confirmacao"` no backend, idempotência por `(tenant_id, external_id)` protegendo contra downgrade de pedidos já confirmados por webhook, `OutboxEvent` (`pedido.sdk_capturado`) na mesma `db.Transaction` e invalidação de `faturamentoCache[tenantID]`.
+  - Script JS único e sem dependências `api_gin/sdk/loja-tracker.js` embutido via `//go:embed` e servido em `GET /sdk/loja-tracker.js` (`application/javascript`, `Cache-Control: public, max-age=300`), expondo `window.LojaSDK.trackBusca` e `window.LojaSDK.trackPedido`, captura automática (form/URL e GA4 `window.dataLayer` `purchase`), deduplicação em `sessionStorage`, `fetch(..., { keepalive: true })` e falha silenciosa (`try/catch`).
+  - Card **"Instalar no Site (SDK)"** no painel web (`web/src/components/SimuladorBuscaTab.tsx`) com tag `<script>` pronta e exemplos copiáveis, além do badge visual **`SDK • pendente_confirmacao`** em `web/src/components/PedidosTab.tsx`.
+  - Suíte `api_gin/sdk_test.go` cobrindo `GET /sdk/loja-tracker.js`, `POST /eventos/pedido` (`401`, `400`, `201`, `200 duplicado`, proteção contra downgrade, isolamento multi-tenant) e preflight CORS `OPTIONS`.
 - **Adaptador de Webhooks de Pedidos — Spec 005 (`api_gin/`, `web/`):**
   - Endpoint `POST /webhooks/pedidos/:provedor` (`generic`, `shopify`, `woocommerce`) autenticado via **HMAC-SHA256 em tempo constante (`hmac.Equal`)** sobre os bytes crus (`rawBody`, com limite `1 MB` via `http.MaxBytesReader`), sem `Authorization: Bearer`, com proteção opcional contra replay via `X-Webhook-Timestamp` (`±5 min`).
   - Suporte a segredos por tenant via `WEBHOOK_SECRETS` (`tenant_id:secret,...`, com fallback `WEBHOOK_SECRET` para `default`) em `config.go` e `.env.example`.

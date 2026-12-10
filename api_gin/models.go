@@ -174,6 +174,14 @@ type EventoBuscaRequest struct {
 	Categoria             string `json:"categoria,omitempty" binding:"max=100"`
 }
 
+type EventoPedidoRequest struct {
+	ExternalID    string `json:"external_id" binding:"required,max=120"`
+	Cliente       string `json:"cliente" binding:"required,max=150"`
+	Produto       string `json:"produto" binding:"required,max=200"`
+	Quantidade    int    `json:"quantidade" binding:"required,min=1"`
+	ValorCentavos *int64 `json:"valor_centavos" binding:"required,min=0"`
+}
+
 type TendenciaResultado struct {
 	Termo           string  `json:"termo"`
 	TotalBuscas     int64   `json:"total_buscas"`

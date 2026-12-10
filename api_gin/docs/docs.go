@@ -205,6 +205,82 @@ const docTemplate = `{
                 }
             }
         },
+        "/eventos/pedido": {
+            "post": {
+                "description": "Captura pedido da página de confirmação do site usando X-Tenant-Key. Status nasce obrigatoriamente como pendente_confirmacao com idempotência por (tenant_id, external_id).",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "eventos"
+                ],
+                "summary": "Registrar evento de pedido via SDK público",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Chave pública da loja (tenant)",
+                        "name": "X-Tenant-Key",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "Dados do pedido capturado no checkout",
+                        "name": "evento",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/main.EventoPedidoRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/faturamento": {
             "get": {
                 "security": [
@@ -671,6 +747,26 @@ const docTemplate = `{
                 }
             }
         },
+        "/sdk/loja-tracker.js": {
+            "get": {
+                "description": "Retorna o snippet JavaScript loja-tracker.js embutido via go:embed para captura de buscas e pedidos com X-Tenant-Key.",
+                "produces": [
+                    "application/javascript"
+                ],
+                "tags": [
+                    "sdk"
+                ],
+                "summary": "Servir SDK JS único da loja (Buscas + Pedidos)",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
         "/webhooks/pedidos/{provedor}": {
             "post": {
                 "description": "Autentica via HMAC-SHA256 em tempo constante (generic: X-Webhook-Signature hex, shopify: X-Shopify-Hmac-Sha256 base64, woocommerce: X-Wc-Webhook-Signature base64) e registra/atualiza pedido do tenant.",
@@ -797,6 +893,38 @@ const docTemplate = `{
                 "termo": {
                     "type": "string",
                     "maxLength": 100
+                }
+            }
+        },
+        "main.EventoPedidoRequest": {
+            "type": "object",
+            "required": [
+                "cliente",
+                "external_id",
+                "produto",
+                "quantidade",
+                "valor_centavos"
+            ],
+            "properties": {
+                "cliente": {
+                    "type": "string",
+                    "maxLength": 150
+                },
+                "external_id": {
+                    "type": "string",
+                    "maxLength": 120
+                },
+                "produto": {
+                    "type": "string",
+                    "maxLength": 200
+                },
+                "quantidade": {
+                    "type": "integer",
+                    "minimum": 1
+                },
+                "valor_centavos": {
+                    "type": "integer",
+                    "minimum": 0
                 }
             }
         },

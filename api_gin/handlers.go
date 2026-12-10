@@ -765,6 +765,48 @@ func (h *LojaHandler) registrarEventoBuscaHandler(c *gin.Context) {
 	})
 }
 
+// registrarEventoPedidoHandler godoc
+// @Summary      Registrar evento de pedido via SDK público
+// @Description  Captura pedido da página de confirmação do site usando X-Tenant-Key. Status nasce obrigatoriamente como pendente_confirmacao com idempotência por (tenant_id, external_id).
+// @Tags         eventos
+// @Accept       json
+// @Produce      json
+// @Param        X-Tenant-Key  header    string               true  "Chave pública da loja (tenant)"
+// @Param        evento        body      EventoPedidoRequest  true  "Dados do pedido capturado no checkout"
+// @Success      201           {object}  map[string]any
+// @Success      200           {object}  map[string]any
+// @Failure      400           {object}  map[string]string
+// @Failure      401           {object}  map[string]string
+// @Failure      429           {object}  map[string]string
+// @Router       /eventos/pedido [post]
+func (h *LojaHandler) registrarEventoPedidoHandler(c *gin.Context) {
+	var req EventoPedidoRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	pedido, duplicado, err := h.service.ProcessarPedidoSDK(c.Request.Context(), req)
+	if err != nil {
+		slog.Error("erro ao processar evento de pedido do SDK", contextoReq(c, "err", err)...)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Erro interno ao registrar pedido"})
+		return
+	}
+
+	if duplicado {
+		c.JSON(http.StatusOK, gin.H{
+			"status": "duplicado",
+			"pedido": pedido,
+		})
+		return
+	}
+
+	c.JSON(http.StatusCreated, gin.H{
+		"status": "criado",
+		"pedido": pedido,
+	})
+}
+
 // tendenciasBuscaHandler godoc
 // @Summary      Consultar tendências de busca
 // @Description  Retorna os termos mais buscados no período informado. Requer perfil marketing ou admin.

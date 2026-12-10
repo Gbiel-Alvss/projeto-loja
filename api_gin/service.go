@@ -137,6 +137,17 @@ func (s *LojaService) ProcessarPedidoWebhook(ctx context.Context, input PedidoWe
 	return pedido, acao, nil
 }
 
+func (s *LojaService) ProcessarPedidoSDK(ctx context.Context, req EventoPedidoRequest) (Pedido, bool, error) {
+	pedido, duplicado, err := s.repo.ProcessarPedidoSDK(ctx, req)
+	if err != nil {
+		return Pedido{}, false, err
+	}
+	if !duplicado {
+		s.invalidarCaches(tenantIDDoContexto(ctx))
+	}
+	return pedido, duplicado, nil
+}
+
 func (s *LojaService) AtualizarStatusPedido(ctx context.Context, id int64, novoStatus string) (Pedido, error) {
 	statusNormalizado := strings.ToUpper(strings.TrimSpace(novoStatus))
 	if !statusValidos[statusNormalizado] {

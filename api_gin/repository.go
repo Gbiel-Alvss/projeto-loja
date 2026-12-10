@@ -192,6 +192,78 @@ func (r *PedidoRepository) ProcessarPedidoWebhook(ctx context.Context, input Ped
 	return resultado, acao, nil
 }
 
+const statusPedidoSDK = "pendente_confirmacao"
+
+func (r *PedidoRepository) ProcessarPedidoSDK(ctx context.Context, req EventoPedidoRequest) (Pedido, bool, error) {
+	tenantID, err := exigirTenantID(ctx)
+	if err != nil {
+		return Pedido{}, false, err
+	}
+	extID := strings.TrimSpace(req.ExternalID)
+	if extID == "" || req.ValorCentavos == nil || *req.ValorCentavos < 0 || req.Quantidade < 1 {
+		return Pedido{}, false, gorm.ErrInvalidData
+	}
+
+	var resultado Pedido
+	var duplicado bool
+
+	err = r.dbCtx(ctx).Transaction(func(tx *gorm.DB) error {
+		var existente Pedido
+		errBusca := tx.Preload("Itens").
+			Where("tenant_id = ? AND external_id = ?", tenantID, extID).
+			First(&existente).Error
+
+		if errBusca != nil && !errors.Is(errBusca, gorm.ErrRecordNotFound) {
+			return errBusca
+		}
+		if errBusca == nil {
+			// Protege contra duplicata e contra downgrade de pedido já confirmado via webhook
+			resultado = existente
+			duplicado = true
+			return nil
+		}
+
+		extCopy := extID
+		novo := Pedido{
+			TenantID:   tenantID,
+			ExternalID: &extCopy,
+			Cliente:    strings.TrimSpace(req.Cliente),
+			Status:     statusPedidoSDK,
+			Itens: []Item{
+				{
+					Nome:  strings.TrimSpace(req.Produto),
+					Preco: *req.ValorCentavos,
+				},
+			},
+		}
+		if err := tx.Create(&novo).Error; err != nil {
+			return err
+		}
+		if err := registrarEventoOutboxTx(tx, tenantID, "pedido.sdk_capturado", novo.ID, map[string]any{
+			"pedido_id":      novo.ID,
+			"tenant_id":      tenantID,
+			"external_id":    extID,
+			"quantidade":     req.Quantidade,
+			"valor_centavos": *req.ValorCentavos,
+			"status":         statusPedidoSDK,
+		}); err != nil {
+			return err
+		}
+
+		resultado = novo
+		duplicado = false
+		return nil
+	})
+	if err != nil {
+		if existente, achou := r.BuscarPedidoPorExternalID(ctx, extID); achou {
+			return existente, true, nil
+		}
+		return Pedido{}, false, err
+	}
+
+	return resultado, duplicado, nil
+}
+
 func (r *PedidoRepository) ListarPedidos(ctx context.Context) []Pedido {
 	tenantID, err := exigirTenantID(ctx)
 	if err != nil {
