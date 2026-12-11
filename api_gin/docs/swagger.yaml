@@ -200,6 +200,47 @@ definitions:
       tenant_id:
         type: string
     type: object
+  internal_ia.AtributoProduto:
+    properties:
+      nome:
+        type: string
+      valor:
+        type: string
+    type: object
+  internal_ia.CopilotoAprovarRequest:
+    properties:
+      canal:
+        maxLength: 32
+        type: string
+      item_id:
+        maxLength: 128
+        type: string
+      pergunta:
+        maxLength: 1500
+        type: string
+      resposta:
+        maxLength: 2000
+        type: string
+    required:
+    - canal
+    - pergunta
+    - resposta
+    type: object
+  internal_ia.CopilotoRespostaRequest:
+    properties:
+      canal:
+        maxLength: 32
+        type: string
+      item_id:
+        maxLength: 128
+        type: string
+      pergunta:
+        maxLength: 1500
+        type: string
+    required:
+    - canal
+    - pergunta
+    type: object
   internal_ia.PerguntaIARequest:
     properties:
       pergunta:
@@ -209,6 +250,160 @@ definitions:
         type: string
     required:
     - pergunta
+    type: object
+  internal_ia.ProdutoContexto:
+    properties:
+      atributos:
+        items:
+          $ref: '#/definitions/internal_ia.AtributoProduto'
+        type: array
+      canal:
+        type: string
+      condicao:
+        type: string
+      descricao:
+        type: string
+      estoque:
+        type: integer
+      garantia:
+        type: string
+      item_id:
+        type: string
+      preco_centavos:
+        type: integer
+      status:
+        type: string
+      titulo:
+        type: string
+      variacoes:
+        items:
+          $ref: '#/definitions/internal_ia.VariacaoProduto'
+        type: array
+    type: object
+  internal_ia.RegrasLoja:
+    properties:
+      atualizado_em:
+        type: string
+      emite_nota_fiscal:
+        type: string
+      garantia_loja:
+        type: string
+      horario_atendimento:
+        type: string
+      observacoes_extras:
+        type: string
+      prazo_postagem:
+        type: string
+      retirada_local:
+        type: string
+      tom_de_voz:
+        type: string
+    type: object
+  internal_ia.ResultadoAtendimento:
+    properties:
+      aviso:
+        type: string
+      canal:
+        type: string
+      compliance_ajustado:
+        type: boolean
+      compliance_motivos:
+        items:
+          type: string
+        type: array
+      confianca:
+        description: '"alta", "media", "baixa"'
+        type: string
+      exemplos_usados:
+        type: integer
+      item_id:
+        type: string
+      produto:
+        $ref: '#/definitions/internal_ia.ProdutoContexto'
+      produto_encontrado:
+        type: boolean
+      resposta_sugerida:
+        type: string
+    type: object
+  internal_ia.VariacaoProduto:
+    properties:
+      estoque:
+        type: integer
+      nome:
+        type: string
+      sku:
+        type: string
+    type: object
+  internal_leads.AtualizarStatusLeadRequest:
+    properties:
+      status:
+        type: string
+    required:
+    - status
+    type: object
+  internal_leads.CriarLeadRequest:
+    properties:
+      canais:
+        type: string
+      consentimento_lgpd:
+        type: boolean
+      email:
+        type: string
+      empresa:
+        type: string
+      mensagem:
+        type: string
+      nome:
+        type: string
+      origem:
+        type: string
+      website:
+        description: Honeypot anti-bot
+        type: string
+      whatsapp:
+        type: string
+    type: object
+  internal_leads.Lead:
+    properties:
+      canais:
+        type: string
+      consentido_em:
+        type: string
+      consentimento_lgpd:
+        type: boolean
+      criado_em:
+        type: string
+      email:
+        type: string
+      empresa:
+        type: string
+      id:
+        type: integer
+      mensagem:
+        type: string
+      nome:
+        type: string
+      origem:
+        type: string
+      status:
+        type: string
+      whatsapp:
+        type: string
+    type: object
+  internal_leads.ListarLeadsResponse:
+    properties:
+      leads:
+        items:
+          $ref: '#/definitions/internal_leads.Lead'
+        type: array
+      limit:
+        type: integer
+      page:
+        type: integer
+      total:
+        type: integer
+      total_pages:
+        type: integer
     type: object
   internal_marketplaces.AprovarPerguntaRequest:
     properties:
@@ -220,6 +415,12 @@ definitions:
     type: object
   internal_marketplaces.MarketplacePergunta:
     properties:
+      compliance_ajustado:
+        type: boolean
+      compliance_motivos:
+        type: string
+      confianca:
+        type: string
       created_at:
         type: string
       external_question_id:
@@ -229,6 +430,8 @@ definitions:
       item_id:
         type: string
       pergunta:
+        type: string
+      produto_resumo:
         type: string
       provedor:
         type: string
@@ -387,6 +590,108 @@ info:
   title: API da Loja & Agente IA
   version: "1.0"
 paths:
+  /admin/leads:
+    get:
+      description: Lista leads ordenados por criado_em DESC com filtro opcional de
+        status e paginação. Requer admin no tenant LEADS_OWNER_TENANT_ID.
+      parameters:
+      - description: Filtrar por status (novo, em_contato, qualificado, convertido,
+          descartado)
+        in: query
+        name: status
+        type: string
+      - description: Página (padrão 1)
+        in: query
+        name: page
+        type: integer
+      - description: Itens por página (padrão 20, máximo 100)
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/internal_leads.ListarLeadsResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Lista leads comerciais (restrito ao dono da plataforma)
+      tags:
+      - Leads
+  /admin/leads/{id}/status:
+    patch:
+      consumes:
+      - application/json
+      description: Atualiza o status de um lead para novo, em_contato, qualificado,
+        convertido ou descartado.
+      parameters:
+      - description: ID do lead
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Novo status
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/internal_leads.AtualizarStatusLeadRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/internal_leads.Lead'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Atualiza o status de um lead comercial (restrito ao dono da plataforma)
+      tags:
+      - Leads
   /analytics/relatorio:
     get:
       description: Retorna KPIs de vendas em centavos, receita por canal, série diária
@@ -897,6 +1202,100 @@ paths:
       summary: Readiness probe da API
       tags:
       - sistema
+  /ia/copiloto-resposta:
+    post:
+      consumes:
+      - application/json
+      description: Gera resposta para Shopee, Mercado Livre ou Loja Própria combinando
+        ficha técnica ao vivo, regras da loja, autoaprendizado e guardrail determinístico
+        de compliance. Requer perfil admin ou marketing.
+      parameters:
+      - description: Canal, item_id opcional e pergunta do cliente
+        in: body
+        name: dados
+        required: true
+        schema:
+          $ref: '#/definitions/internal_ia.CopilotoRespostaRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/internal_ia.ResultadoAtendimento'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "502":
+          description: Bad Gateway
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Gerar sugestão de resposta no Copiloto Multi-Canal
+      tags:
+      - ia
+  /ia/copiloto-resposta/aprovar:
+    post:
+      consumes:
+      - application/json
+      description: Salva a resposta final (editada ou não) de forma assíncrona no
+        autoaprendizado pgvector isolado por tenant. Requer perfil admin ou marketing.
+      parameters:
+      - description: Canal, item_id opcional, pergunta e resposta aprovada
+        in: body
+        name: dados
+        required: true
+        schema:
+          $ref: '#/definitions/internal_ia.CopilotoAprovarRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Aprovar resposta do Copiloto e ensinar a IA
+      tags:
+      - ia
   /ia/perguntar:
     post:
       consumes:
@@ -992,6 +1391,76 @@ paths:
       security:
       - ApiKeyAuth: []
       summary: Perguntar ao agente de IA com streaming SSE
+      tags:
+      - ia
+  /ia/regras-loja:
+    get:
+      description: Retorna as regras curtas da loja usadas pela IA no atendimento
+        ao comprador. Requer perfil admin, marketing ou financeiro.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/internal_ia.RegrasLoja'
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Obter regras de atendimento da loja
+      tags:
+      - ia
+    put:
+      consumes:
+      - application/json
+      description: Cria ou atualiza as regras curtas da loja (máx. 300 chars por campo
+        curto e 2000 em observacoes_extras). Requer perfil admin ou marketing.
+      parameters:
+      - description: Regras da loja
+        in: body
+        name: regras
+        required: true
+        schema:
+          $ref: '#/definitions/internal_ia.RegrasLoja'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/internal_ia.RegrasLoja'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Salvar regras de atendimento da loja
       tags:
       - ia
   /integracoes/chaves:
@@ -1524,6 +1993,53 @@ paths:
       summary: Importar pedidos via CSV (Mercado Livre / Shopee / Outro)
       tags:
       - pedidos
+  /public/leads:
+    post:
+      consumes:
+      - application/json
+      description: Recebe solicitação de demonstração da landing page com honeypot,
+        consentimento LGPD, rate limit por IP e deduplicação suave por e-mail.
+      parameters:
+      - description: Dados do lead
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/internal_leads.CriarLeadRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "201":
+          description: Created
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "413":
+          description: Request Entity Too Large
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "429":
+          description: Too Many Requests
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Captura lead público da landing page
+      tags:
+      - Leads
   /sdk/loja-tracker.js:
     get:
       description: Retorna o snippet JavaScript loja-tracker.js embutido via go:embed

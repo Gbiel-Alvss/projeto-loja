@@ -171,7 +171,7 @@ func TestSDK_ServirLojaTrackerJS(t *testing.T) {
 	}
 
 	body := w.Body.String()
-	for _, esperado := range []string{"X-Tenant-Key", "keepalive", "trackBusca", "trackPedido", "dataLayer"} {
+	for _, esperado := range []string{"X-Tenant-Key", "keepalive", "trackBusca", "trackPedido", "dataLayer", "gatech_sdk_queue", "localStorage", "online"} {
 		if !strings.Contains(body, esperado) {
 			t.Fatalf("esperava %q no script loja-tracker.js", esperado)
 		}

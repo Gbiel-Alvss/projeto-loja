@@ -31,9 +31,19 @@ type PedidoIngestor interface {
 	ProcessarPedidoMarketplace(ctx context.Context, input PedidoWebhookInput) (any, string, error)
 }
 
-// SugestorPerguntaIA é a porta consumida por marketplaces para sugerir respostas de perguntas ML via RAG sem tools financeiras.
+// SugestaoAtendimentoML carrega a sugestão enriquecida gerada pelo motor unificado de atendimento.
+type SugestaoAtendimentoML struct {
+	Texto              string
+	Confianca          string
+	ComplianceAjustado bool
+	ComplianceMotivos  string
+	ProdutoResumo      string
+}
+
+// SugestorPerguntaIA é a porta consumida por marketplaces para sugerir respostas de perguntas ML e registrar autoaprendizado.
 type SugestorPerguntaIA interface {
-	SugerirRespostaPerguntaML(ctx context.Context, pergunta string) string
+	SugerirAtendimentoML(ctx context.Context, itemID, pergunta string) SugestaoAtendimentoML
+	RegistrarRespostaAprovadaML(tenantID, itemID, pergunta, resposta string)
 }
 
 type MarketplaceConexao struct {
@@ -63,6 +73,10 @@ type MarketplacePergunta struct {
 	SugestaoIA         string     `json:"sugestao_ia" gorm:"type:text;not null;default:''"`
 	RespostaFinal      string     `json:"resposta_final" gorm:"type:text;not null;default:''"`
 	Status             string     `json:"status" gorm:"size:32;not null;default:pendente;index:idx_marketplace_perguntas_tenant_status_created"`
+	Confianca          string     `json:"confianca,omitempty" gorm:"size:16;not null;default:''"`
+	ComplianceAjustado bool       `json:"compliance_ajustado" gorm:"not null;default:false"`
+	ComplianceMotivos  string     `json:"compliance_motivos,omitempty" gorm:"type:text;not null;default:''"`
+	ProdutoResumo      string     `json:"produto_resumo,omitempty" gorm:"type:text;not null;default:''"`
 	CreatedAt          time.Time  `json:"created_at" gorm:"index:idx_marketplace_perguntas_tenant_status_created"`
 	RespondidaEm       *time.Time `json:"respondida_em,omitempty"`
 }

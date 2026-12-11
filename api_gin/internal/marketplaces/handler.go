@@ -410,9 +410,9 @@ func (h *Handler) WebhookMercadoLivreHandler(c *gin.Context) {
 			c.JSON(http.StatusBadGateway, gin.H{"error": "Falha ao consultar pergunta no Mercado Livre"})
 			return
 		}
-		sugestao := ""
+		var sug SugestaoAtendimentoML
 		if h.sugestor != nil {
-			sugestao = h.sugestor.SugerirRespostaPerguntaML(ctxTenant, q.Texto)
+			sug = h.sugestor.SugerirAtendimentoML(ctxTenant, q.ItemID, q.Texto)
 		}
 		salva, duplicada, err := h.repo.SalvarPerguntaIdempotente(ctxTenant, MarketplacePergunta{
 			TenantID:           conexao.TenantID,
@@ -420,7 +420,11 @@ func (h *Handler) WebhookMercadoLivreHandler(c *gin.Context) {
 			ExternalQuestionID: q.ID,
 			ItemID:             q.ItemID,
 			Pergunta:           q.Texto,
-			SugestaoIA:         sugestao,
+			SugestaoIA:         sug.Texto,
+			Confianca:          sug.Confianca,
+			ComplianceAjustado: sug.ComplianceAjustado,
+			ComplianceMotivos:  sug.ComplianceMotivos,
+			ProdutoResumo:      sug.ProdutoResumo,
 			Status:             "pendente",
 		})
 		if err != nil {
@@ -613,6 +617,10 @@ func (h *Handler) AprovarPerguntaHandler(c *gin.Context) {
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Erro ao atualizar status da pergunta"})
 		return
+	}
+	if h.sugestor != nil {
+		tenantID := tenant.TenantIDDoContexto(c.Request.Context())
+		h.sugestor.RegistrarRespostaAprovadaML(tenantID, pergunta.ItemID, pergunta.Pergunta, respostaFinal)
 	}
 	c.JSON(http.StatusOK, atualizada)
 }

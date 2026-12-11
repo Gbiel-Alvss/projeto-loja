@@ -15,6 +15,7 @@ import (
 	"api_gin/internal/analytics"
 	"api_gin/internal/auth"
 	"api_gin/internal/ia"
+	"api_gin/internal/leads"
 	"api_gin/internal/marketplaces"
 	"api_gin/internal/outbox"
 	"api_gin/internal/pedidos"
@@ -49,9 +50,15 @@ type Application struct {
 	OutboxWorker        *outbox.Worker
 	MarketplacesRepo    *marketplaces.Repository
 	MarketplacesHandler *marketplaces.Handler
+	CatalogoRouter      *marketplaces.CatalogoRouter
+	RegrasLojaStore     *RegrasLojaStore
+	ConhecimentoStore   *ConhecimentoAprendidoStore
 	IAPort              *IALojaPort
 	Agente              *ia.AgenteIA
 	IAHandler           *ia.Handler
+	LeadsRepo           *leads.Repository
+	LeadsService        *leads.Service
+	LeadsHandler        *leads.Handler
 }
 
 func New(db *gorm.DB, m *metrics.LojaMetrics) *Application {
@@ -74,7 +81,6 @@ func New(db *gorm.DB, m *metrics.LojaMetrics) *Application {
 
 	iaPort := NovoIALojaPort(db, pedidosService, analyticsService)
 	agente := ia.NovoAgenteIA(iaPort, m)
-	iaHandler := ia.NovoHandler(agente)
 
 	// Conecta invalidação de SemanticCache por tenant quando pedidos mudam.
 	pedidosService.SetOnPedidoAlterado(agente.SemanticCache.LimparTenant)
@@ -82,7 +88,29 @@ func New(db *gorm.DB, m *metrics.LojaMetrics) *Application {
 
 	mpRepo := marketplaces.NovoRepository(db)
 	mpAdapter := &MarketplacePedidoAdapter{pedidos: pedidosService}
-	mpHandler := marketplaces.NovoHandler(mpRepo, mpAdapter, agente, m)
+	sugestorML := &SugestorMLAdapter{agente: agente}
+	mpHandler := marketplaces.NovoHandler(mpRepo, mpAdapter, sugestorML, m)
+
+	catalogoRouter := marketplaces.NovoCatalogoRouter(
+		marketplaces.NovoBuscadorProdutoML(mpRepo, mpHandler.MLClient),
+		marketplaces.NovoBuscadorProdutoShopee(mpRepo, mpHandler.ShopeeClient),
+	)
+	regrasStore := NovoRegrasLojaStore(db)
+	conhecimentoStore := NovoConhecimentoAprendidoStore(db, func(ctx context.Context, texto string) ([]float64, error) {
+		if agente.GerarEmbeddingFn != nil {
+			return agente.GerarEmbeddingFn(ctx, texto)
+		}
+		return ia.GerarEmbedding(ctx, texto)
+	})
+	agente.BuscadorProduto = catalogoRouter
+	agente.RegrasLoja = regrasStore
+	agente.Conhecimento = conhecimentoStore
+
+	iaHandler := ia.NovoHandler(agente)
+
+	leadsRepo := leads.NovoRepository(db)
+	leadsService := leads.NovoService(leadsRepo, os.Getenv("APP_ENCRYPTION_KEY"), os.Getenv("LEADS_WEBHOOK_URL"))
+	leadsHandler := leads.NovoHandler(leadsService)
 
 	return &Application{
 		DB:                  db,
@@ -99,9 +127,15 @@ func New(db *gorm.DB, m *metrics.LojaMetrics) *Application {
 		OutboxWorker:        outboxWorker,
 		MarketplacesRepo:    mpRepo,
 		MarketplacesHandler: mpHandler,
+		CatalogoRouter:      catalogoRouter,
+		RegrasLojaStore:     regrasStore,
+		ConhecimentoStore:   conhecimentoStore,
 		IAPort:              iaPort,
 		Agente:              agente,
 		IAHandler:           iaHandler,
+		LeadsRepo:           leadsRepo,
+		LeadsService:        leadsService,
+		LeadsHandler:        leadsHandler,
 	}
 }
 
@@ -110,10 +144,12 @@ type RouterOptions struct {
 	TenantPublicKeys map[string]string
 	WebhookSecret    string
 	WebhookSecrets   map[string]string
-	IALimiter        *httpx.RateLimiter
-	EventosLimiter   *httpx.RateLimiter
-	CORSOrigins      []string
-	TrustedProxies   []string
+	IALimiter          *httpx.RateLimiter
+	EventosLimiter     *httpx.RateLimiter
+	LeadsLimiter       *httpx.RateLimiter
+	LeadsOwnerTenantID string
+	CORSOrigins        []string
+	TrustedProxies     []string
 }
 
 func SwaggerHabilitado() bool {
@@ -210,7 +246,17 @@ func (a *Application) SetupRouter(opts RouterOptions) *gin.Engine {
 	if SwaggerHabilitado() {
 		r.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 	}
+	leadsLimiter := opts.LeadsLimiter
+	if leadsLimiter == nil {
+		leadsLimiter = httpx.NovoRateLimiter(5, 15*time.Minute)
+	}
+	leadsOwnerTenantID := strings.TrimSpace(opts.LeadsOwnerTenantID)
+	if leadsOwnerTenantID == "" {
+		leadsOwnerTenantID = strings.TrimSpace(os.Getenv("LEADS_OWNER_TENANT_ID"))
+	}
+
 	r.GET("/sdk/loja-tracker.js", a.SDKTrackerHandler)
+	r.POST("/public/leads", httpx.MaxBodyBytesMiddleware(leads.MaxLeadBodyBytes), httpx.RateLimitMiddleware(leadsLimiter), a.LeadsHandler.CriarLeadPublicoHandler)
 	r.POST("/eventos/busca", auth.TenantKeyMiddleware(opts.TenantPublicKeys), httpx.RateLimitMiddleware(opts.EventosLimiter), a.AnalyticsHandler.RegistrarEventoBuscaHandler)
 	r.POST("/eventos/pedido", auth.TenantKeyMiddleware(opts.TenantPublicKeys), httpx.RateLimitMiddleware(opts.EventosLimiter), a.PedidosHandler.RegistrarEventoPedidoHandler)
 	r.POST("/webhooks/pedidos/:provedor", pedidos.WebhookHMACMiddleware(opts.WebhookSecrets), httpx.RateLimitMiddleware(opts.EventosLimiter), a.PedidosHandler.WebhookPedidoHandler)
@@ -236,6 +282,10 @@ func (a *Application) SetupRouter(opts RouterOptions) *gin.Engine {
 	protegidas.GET("/faturamento", auth.RequireRoles("financeiro", "admin"), a.PedidosHandler.FaturamentoHandler)
 	protegidas.POST("/ia/perguntar", auth.RequireRoles("admin"), httpx.RateLimitMiddleware(opts.IALimiter), a.IAHandler.PerguntarIAHandler)
 	protegidas.POST("/ia/perguntar/stream", auth.RequireRoles("admin"), httpx.RateLimitMiddleware(opts.IALimiter), a.IAHandler.PerguntarIAStreamHandler)
+	protegidas.GET("/ia/regras-loja", auth.RequireRoles("admin", "marketing", "financeiro"), a.IAHandler.ObterRegrasLojaHandler)
+	protegidas.PUT("/ia/regras-loja", auth.RequireRoles("admin", "marketing"), a.IAHandler.SalvarRegrasLojaHandler)
+	protegidas.POST("/ia/copiloto-resposta", auth.RequireRoles("admin", "marketing"), httpx.RateLimitMiddleware(opts.IALimiter), a.IAHandler.CopilotoRespostaHandler)
+	protegidas.POST("/ia/copiloto-resposta/aprovar", auth.RequireRoles("admin", "marketing"), a.IAHandler.CopilotoAprovarHandler)
 	protegidas.GET("/analytics/tendencias", auth.RequireRoles("marketing", "admin"), a.AnalyticsHandler.TendenciasBuscaHandler)
 	protegidas.GET("/analytics/relatorio", auth.RequireRoles("admin"), httpx.RateLimitMiddleware(opts.EventosLimiter), a.AnalyticsHandler.RelatorioExecutivoHandler)
 	protegidas.GET("/integracoes/marketplace/status", auth.RequireRoles("admin", "marketing"), a.MarketplacesHandler.StatusHandler)
@@ -243,8 +293,26 @@ func (a *Application) SetupRouter(opts RouterOptions) *gin.Engine {
 	protegidas.POST("/integracoes/marketplace/:provedor/sincronizar", auth.RequireRoles("admin"), a.MarketplacesHandler.SincronizarHandler)
 	protegidas.GET("/marketplace/perguntas", auth.RequireRoles("admin", "marketing"), a.MarketplacesHandler.ListarPerguntasHandler)
 	protegidas.POST("/marketplace/perguntas/:id/aprovar", auth.RequireRoles("admin", "marketing"), a.MarketplacesHandler.AprovarPerguntaHandler)
+	protegidas.GET("/admin/leads", auth.RequireRoles("admin"), requireLeadsOwner(leadsOwnerTenantID), a.LeadsHandler.ListarLeadsAdminHandler)
+	protegidas.PATCH("/admin/leads/:id/status", auth.RequireRoles("admin"), requireLeadsOwner(leadsOwnerTenantID), a.LeadsHandler.AtualizarStatusLeadHandler)
 
 	return r
+}
+
+func requireLeadsOwner(ownerTenantID string) gin.HandlerFunc {
+	owner := strings.TrimSpace(ownerTenantID)
+	return func(c *gin.Context) {
+		if owner == "" {
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "Gestão de leads restrita ao administrador da plataforma"})
+			return
+		}
+		tenantID := strings.TrimSpace(tenant.TenantIDDoContexto(c.Request.Context()))
+		if tenantID == "" || tenantID != owner {
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "Acesso restrito ao administrador da plataforma"})
+			return
+		}
+		c.Next()
+	}
 }
 
 func EncerrarRecursos(
@@ -254,6 +322,7 @@ func EncerrarRecursos(
 	buscaWorker *analytics.BuscaWorker,
 	outboxWorker *outbox.Worker,
 	db *gorm.DB,
+	extras ...interface{ Encerrar() },
 ) {
 	slog.Info("iniciando graceful shutdown")
 
@@ -272,6 +341,11 @@ func EncerrarRecursos(
 	}
 	if outboxWorker != nil {
 		outboxWorker.Encerrar()
+	}
+	for _, w := range extras {
+		if w != nil {
+			w.Encerrar()
+		}
 	}
 	if err := database.FecharBanco(db); err != nil {
 		slog.Error("erro ao fechar conexão com banco de dados", "err", err)
@@ -317,14 +391,16 @@ func Run() {
 	eventosLimiter := httpx.NovoRateLimiter(cfg.RateLimitEventosPerMin, time.Minute)
 
 	r := application.SetupRouter(RouterOptions{
-		Identities:       cfg.APIIdentities,
-		TenantPublicKeys: cfg.TenantPublicKeys,
-		WebhookSecret:    cfg.WebhookSecret,
-		WebhookSecrets:   cfg.WebhookSecrets,
-		IALimiter:        iaLimiter,
-		EventosLimiter:   eventosLimiter,
-		CORSOrigins:      cfg.CORSAllowedOrigins,
-		TrustedProxies:   cfg.TrustedProxies,
+		Identities:         cfg.APIIdentities,
+		TenantPublicKeys:   cfg.TenantPublicKeys,
+		WebhookSecret:      cfg.WebhookSecret,
+		WebhookSecrets:     cfg.WebhookSecrets,
+		IALimiter:          iaLimiter,
+		EventosLimiter:     eventosLimiter,
+		LeadsLimiter:       httpx.NovoRateLimiter(5, 15*time.Minute),
+		LeadsOwnerTenantID: cfg.LeadsOwnerTenantID,
+		CORSOrigins:        cfg.CORSAllowedOrigins,
+		TrustedProxies:     cfg.TrustedProxies,
 	})
 
 	srv := &http.Server{
@@ -340,6 +416,18 @@ func Run() {
 	outboxWorker := application.OutboxWorker
 	outboxWorker.Iniciar(context.Background())
 
+	var mpSyncWorker *marketplaces.SyncWorker
+	if cfg.MarketplaceSyncInterval > 0 {
+		mpSyncWorker = marketplaces.NovoSyncWorker(
+			application.MarketplacesRepo,
+			&MarketplacePedidoAdapter{pedidos: application.PedidosService},
+			application.MarketplacesHandler.MLClient,
+			application.MarketplacesHandler.ShopeeClient,
+			cfg.MarketplaceSyncInterval,
+		)
+		mpSyncWorker.Iniciar(context.Background())
+	}
+
 	go func() {
 		slog.Info("servidor HTTP iniciado", "port", ":"+cfg.Port)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -353,5 +441,5 @@ func Run() {
 
 	ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
-	EncerrarRecursos(ctx, srv, sse, buscaWorker, outboxWorker, db)
+	EncerrarRecursos(ctx, srv, sse, buscaWorker, outboxWorker, db, mpSyncWorker)
 }

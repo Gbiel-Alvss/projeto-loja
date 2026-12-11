@@ -8,6 +8,160 @@
     },
     "basePath": "/",
     "paths": {
+        "/admin/leads": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Lista leads ordenados por criado_em DESC com filtro opcional de status e paginação. Requer admin no tenant LEADS_OWNER_TENANT_ID.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Leads"
+                ],
+                "summary": "Lista leads comerciais (restrito ao dono da plataforma)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Filtrar por status (novo, em_contato, qualificado, convertido, descartado)",
+                        "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Página (padrão 1)",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Itens por página (padrão 20, máximo 100)",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/internal_leads.ListarLeadsResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/admin/leads/{id}/status": {
+            "patch": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Atualiza o status de um lead para novo, em_contato, qualificado, convertido ou descartado.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Leads"
+                ],
+                "summary": "Atualiza o status de um lead comercial (restrito ao dono da plataforma)",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "ID do lead",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Novo status",
+                        "name": "payload",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_leads.AtualizarStatusLeadRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/internal_leads.Lead"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/analytics/relatorio": {
             "get": {
                 "security": [
@@ -775,6 +929,148 @@
                 }
             }
         },
+        "/ia/copiloto-resposta": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Gera resposta para Shopee, Mercado Livre ou Loja Própria combinando ficha técnica ao vivo, regras da loja, autoaprendizado e guardrail determinístico de compliance. Requer perfil admin ou marketing.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "ia"
+                ],
+                "summary": "Gerar sugestão de resposta no Copiloto Multi-Canal",
+                "parameters": [
+                    {
+                        "description": "Canal, item_id opcional e pergunta do cliente",
+                        "name": "dados",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_ia.CopilotoRespostaRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/internal_ia.ResultadoAtendimento"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/ia/copiloto-resposta/aprovar": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Salva a resposta final (editada ou não) de forma assíncrona no autoaprendizado pgvector isolado por tenant. Requer perfil admin ou marketing.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "ia"
+                ],
+                "summary": "Aprovar resposta do Copiloto e ensinar a IA",
+                "parameters": [
+                    {
+                        "description": "Canal, item_id opcional, pergunta e resposta aprovada",
+                        "name": "dados",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_ia.CopilotoAprovarRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/ia/perguntar": {
             "post": {
                 "security": [
@@ -912,6 +1208,113 @@
                     },
                     "429": {
                         "description": "Too Many Requests",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/ia/regras-loja": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Retorna as regras curtas da loja usadas pela IA no atendimento ao comprador. Requer perfil admin, marketing ou financeiro.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "ia"
+                ],
+                "summary": "Obter regras de atendimento da loja",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/internal_ia.RegrasLoja"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            },
+            "put": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Cria ou atualiza as regras curtas da loja (máx. 300 chars por campo curto e 2000 em observacoes_extras). Requer perfil admin ou marketing.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "ia"
+                ],
+                "summary": "Salvar regras de atendimento da loja",
+                "parameters": [
+                    {
+                        "description": "Regras da loja",
+                        "name": "regras",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_ia.RegrasLoja"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/internal_ia.RegrasLoja"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
                         "schema": {
                             "type": "object",
                             "additionalProperties": {
@@ -1710,6 +2113,75 @@
                 }
             }
         },
+        "/public/leads": {
+            "post": {
+                "description": "Recebe solicitação de demonstração da landing page com honeypot, consentimento LGPD, rate limit por IP e deduplicação suave por e-mail.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Leads"
+                ],
+                "summary": "Captura lead público da landing page",
+                "parameters": [
+                    {
+                        "description": "Dados do lead",
+                        "name": "payload",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_leads.CriarLeadRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "413": {
+                        "description": "Request Entity Too Large",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/sdk/loja-tracker.js": {
             "get": {
                 "description": "Retorna o snippet JavaScript loja-tracker.js embutido via go:embed para captura de buscas e pedidos com X-Tenant-Key.",
@@ -2210,6 +2682,64 @@
                 }
             }
         },
+        "internal_ia.AtributoProduto": {
+            "type": "object",
+            "properties": {
+                "nome": {
+                    "type": "string"
+                },
+                "valor": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_ia.CopilotoAprovarRequest": {
+            "type": "object",
+            "required": [
+                "canal",
+                "pergunta",
+                "resposta"
+            ],
+            "properties": {
+                "canal": {
+                    "type": "string",
+                    "maxLength": 32
+                },
+                "item_id": {
+                    "type": "string",
+                    "maxLength": 128
+                },
+                "pergunta": {
+                    "type": "string",
+                    "maxLength": 1500
+                },
+                "resposta": {
+                    "type": "string",
+                    "maxLength": 2000
+                }
+            }
+        },
+        "internal_ia.CopilotoRespostaRequest": {
+            "type": "object",
+            "required": [
+                "canal",
+                "pergunta"
+            ],
+            "properties": {
+                "canal": {
+                    "type": "string",
+                    "maxLength": 32
+                },
+                "item_id": {
+                    "type": "string",
+                    "maxLength": 128
+                },
+                "pergunta": {
+                    "type": "string",
+                    "maxLength": 1500
+                }
+            }
+        },
         "internal_ia.PerguntaIARequest": {
             "type": "object",
             "required": [
@@ -2222,6 +2752,240 @@
                 },
                 "session_id": {
                     "type": "string"
+                }
+            }
+        },
+        "internal_ia.ProdutoContexto": {
+            "type": "object",
+            "properties": {
+                "atributos": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/internal_ia.AtributoProduto"
+                    }
+                },
+                "canal": {
+                    "type": "string"
+                },
+                "condicao": {
+                    "type": "string"
+                },
+                "descricao": {
+                    "type": "string"
+                },
+                "estoque": {
+                    "type": "integer"
+                },
+                "garantia": {
+                    "type": "string"
+                },
+                "item_id": {
+                    "type": "string"
+                },
+                "preco_centavos": {
+                    "type": "integer"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "titulo": {
+                    "type": "string"
+                },
+                "variacoes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/internal_ia.VariacaoProduto"
+                    }
+                }
+            }
+        },
+        "internal_ia.RegrasLoja": {
+            "type": "object",
+            "properties": {
+                "atualizado_em": {
+                    "type": "string"
+                },
+                "emite_nota_fiscal": {
+                    "type": "string"
+                },
+                "garantia_loja": {
+                    "type": "string"
+                },
+                "horario_atendimento": {
+                    "type": "string"
+                },
+                "observacoes_extras": {
+                    "type": "string"
+                },
+                "prazo_postagem": {
+                    "type": "string"
+                },
+                "retirada_local": {
+                    "type": "string"
+                },
+                "tom_de_voz": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_ia.ResultadoAtendimento": {
+            "type": "object",
+            "properties": {
+                "aviso": {
+                    "type": "string"
+                },
+                "canal": {
+                    "type": "string"
+                },
+                "compliance_ajustado": {
+                    "type": "boolean"
+                },
+                "compliance_motivos": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "confianca": {
+                    "description": "\"alta\", \"media\", \"baixa\"",
+                    "type": "string"
+                },
+                "exemplos_usados": {
+                    "type": "integer"
+                },
+                "item_id": {
+                    "type": "string"
+                },
+                "produto": {
+                    "$ref": "#/definitions/internal_ia.ProdutoContexto"
+                },
+                "produto_encontrado": {
+                    "type": "boolean"
+                },
+                "resposta_sugerida": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_ia.VariacaoProduto": {
+            "type": "object",
+            "properties": {
+                "estoque": {
+                    "type": "integer"
+                },
+                "nome": {
+                    "type": "string"
+                },
+                "sku": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_leads.AtualizarStatusLeadRequest": {
+            "type": "object",
+            "required": [
+                "status"
+            ],
+            "properties": {
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_leads.CriarLeadRequest": {
+            "type": "object",
+            "properties": {
+                "canais": {
+                    "type": "string"
+                },
+                "consentimento_lgpd": {
+                    "type": "boolean"
+                },
+                "email": {
+                    "type": "string"
+                },
+                "empresa": {
+                    "type": "string"
+                },
+                "mensagem": {
+                    "type": "string"
+                },
+                "nome": {
+                    "type": "string"
+                },
+                "origem": {
+                    "type": "string"
+                },
+                "website": {
+                    "description": "Honeypot anti-bot",
+                    "type": "string"
+                },
+                "whatsapp": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_leads.Lead": {
+            "type": "object",
+            "properties": {
+                "canais": {
+                    "type": "string"
+                },
+                "consentido_em": {
+                    "type": "string"
+                },
+                "consentimento_lgpd": {
+                    "type": "boolean"
+                },
+                "criado_em": {
+                    "type": "string"
+                },
+                "email": {
+                    "type": "string"
+                },
+                "empresa": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "mensagem": {
+                    "type": "string"
+                },
+                "nome": {
+                    "type": "string"
+                },
+                "origem": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "whatsapp": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_leads.ListarLeadsResponse": {
+            "type": "object",
+            "properties": {
+                "leads": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/internal_leads.Lead"
+                    }
+                },
+                "limit": {
+                    "type": "integer"
+                },
+                "page": {
+                    "type": "integer"
+                },
+                "total": {
+                    "type": "integer"
+                },
+                "total_pages": {
+                    "type": "integer"
                 }
             }
         },
@@ -2240,6 +3004,15 @@
         "internal_marketplaces.MarketplacePergunta": {
             "type": "object",
             "properties": {
+                "compliance_ajustado": {
+                    "type": "boolean"
+                },
+                "compliance_motivos": {
+                    "type": "string"
+                },
+                "confianca": {
+                    "type": "string"
+                },
                 "created_at": {
                     "type": "string"
                 },
@@ -2253,6 +3026,9 @@
                     "type": "string"
                 },
                 "pergunta": {
+                    "type": "string"
+                },
+                "produto_resumo": {
                     "type": "string"
                 },
                 "provedor": {

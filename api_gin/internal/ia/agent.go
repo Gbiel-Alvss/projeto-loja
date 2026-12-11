@@ -145,6 +145,9 @@ type AgenteIA struct {
 	EnviarChatStream func(context.Context, ChatRequest, func(string) error) (Message, error)
 	GerarEmbeddingFn func(context.Context, string) ([]float64, error)
 	SemanticCache    *SemanticCache
+	BuscadorProduto  BuscadorProdutoPort
+	RegrasLoja       RegrasLojaPort
+	Conhecimento     ConhecimentoAprendidoPort
 }
 
 func NovoAgenteIA(port LojaToolsPort, m *metrics.LojaMetrics) *AgenteIA {

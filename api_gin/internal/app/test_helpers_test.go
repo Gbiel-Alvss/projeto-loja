@@ -11,6 +11,7 @@ import (
 	"api_gin/internal/analytics"
 	"api_gin/internal/auth"
 	"api_gin/internal/ia"
+	"api_gin/internal/leads"
 	"api_gin/internal/marketplaces"
 	"api_gin/internal/outbox"
 	"api_gin/internal/pedidos"
@@ -386,6 +387,9 @@ func setupTestEnv(t *testing.T) *testEnv {
 		&MarketplaceConexao{},
 		&MarketplacePergunta{},
 		&Usuario{},
+		&RegrasLojaModel{},
+		&RespostaAprendidaModel{},
+		&leads.Lead{},
 	); err != nil {
 		t.Fatalf("erro ao migrar schema: %v", err)
 	}

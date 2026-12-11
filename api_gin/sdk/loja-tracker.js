@@ -33,6 +33,10 @@
     var BUSCA_DEDUP_MS = 2000;
     var STORAGE_BUSCA_KEY = "loja_sdk_last_busca";
     var STORAGE_PEDIDO_PREFIX = "loja_sdk_pedido_";
+    var QUEUE_STORAGE_KEY = "gatech_sdk_queue";
+    var QUEUE_MAX_ITEMS = 20;
+    var QUEUE_TTL_MS = 24 * 60 * 60 * 1000;
+    var drainingQueue = false;
 
     function safeSessionGet(key) {
       try {
@@ -52,22 +56,135 @@
       }
     }
 
+    function lerFilaOffline() {
+      try {
+        if (!window.localStorage) return [];
+        var raw = window.localStorage.getItem(QUEUE_STORAGE_KEY);
+        if (!raw) return [];
+        var lista = JSON.parse(raw);
+        if (!Array.isArray(lista)) return [];
+        var agora = Date.now();
+        return lista.filter(function (item) {
+          return (
+            item &&
+            typeof item.endpoint === "string" &&
+            item.payload &&
+            typeof item.createdAt === "number" &&
+            agora - item.createdAt <= QUEUE_TTL_MS
+          );
+        });
+      } catch (_) {
+        return [];
+      }
+    }
+
+    function salvarFilaOffline(lista) {
+      try {
+        if (!window.localStorage) return;
+        if (!lista || lista.length === 0) {
+          window.localStorage.removeItem(QUEUE_STORAGE_KEY);
+          return;
+        }
+        var limitada = lista.length > QUEUE_MAX_ITEMS ? lista.slice(lista.length - QUEUE_MAX_ITEMS) : lista;
+        window.localStorage.setItem(QUEUE_STORAGE_KEY, JSON.stringify(limitada));
+      } catch (_) {
+        // Falha silenciosa em modo privado / quota excedida
+      }
+    }
+
+    function enfileirarOffline(endpoint, payload) {
+      try {
+        var fila = lerFilaOffline();
+        fila.push({
+          endpoint: endpoint,
+          payload: payload,
+          createdAt: Date.now()
+        });
+        salvarFilaOffline(fila);
+      } catch (_) {
+        // Falha silenciosa
+      }
+    }
+
+    function postEventoRaw(path, payload) {
+      return window.fetch(apiUrl + path, {
+        method: "POST",
+        keepalive: true,
+        headers: {
+          "Content-Type": "application/json",
+          "X-Tenant-Key": tenantKey
+        },
+        body: JSON.stringify(payload)
+      });
+    }
+
+    function drenarFilaOffline() {
+      if (drainingQueue || !tenantKey || !apiUrl || typeof window.fetch !== "function") {
+        return;
+      }
+      var fila = lerFilaOffline();
+      if (fila.length === 0) {
+        return;
+      }
+      drainingQueue = true;
+
+      var processarProximo = function (restantes) {
+        if (restantes.length === 0) {
+          salvarFilaOffline([]);
+          drainingQueue = false;
+          return;
+        }
+        var atual = restantes[0];
+        postEventoRaw(atual.endpoint, atual.payload)
+          .then(function (resp) {
+            if (resp && resp.status >= 200 && resp.status < 300) {
+              var prox = restantes.slice(1);
+              salvarFilaOffline(prox);
+              processarProximo(prox);
+              return;
+            }
+            if (resp && (resp.status === 400 || resp.status === 401)) {
+              // Erro permanente: descarta item sem entrar em loop
+              var proxDescarte = restantes.slice(1);
+              salvarFilaOffline(proxDescarte);
+              processarProximo(proxDescarte);
+              return;
+            }
+            // 5xx / 429: mantém na fila e interrompe drenagem até próxima tentativa
+            salvarFilaOffline(restantes);
+            drainingQueue = false;
+          })
+          .catch(function () {
+            salvarFilaOffline(restantes);
+            drainingQueue = false;
+          });
+      };
+
+      try {
+        processarProximo(fila);
+      } catch (_) {
+        drainingQueue = false;
+      }
+    }
+
     function enviarEvento(path, payload) {
       if (!tenantKey || !apiUrl || typeof window.fetch !== "function") {
         return;
       }
       try {
-        window.fetch(apiUrl + path, {
-          method: "POST",
-          keepalive: true,
-          headers: {
-            "Content-Type": "application/json",
-            "X-Tenant-Key": tenantKey
-          },
-          body: JSON.stringify(payload)
-        }).catch(function () {
-          // Falha silenciosa para nunca impactar a loja
-        });
+        drenarFilaOffline();
+        postEventoRaw(path, payload)
+          .then(function (resp) {
+            if (!resp) return;
+            if (resp.status >= 200 && resp.status < 300) return;
+            if (resp.status === 400 || resp.status === 401) return;
+            if (resp.status === 429 || resp.status >= 500) {
+              enfileirarOffline(path, payload);
+            }
+          })
+          .catch(function () {
+            enfileirarOffline(path, payload);
+          });
       } catch (_) {
         // Falha silenciosa
       }
@@ -257,16 +374,23 @@
       trackPedido: trackPedido
     };
 
-    if (document.readyState === "loading") {
-      document.addEventListener("DOMContentLoaded", function () {
-        capturarBuscaDaURL();
-        observarFormulariosBusca();
-        observarDataLayer();
+    if (typeof window.addEventListener === "function") {
+      window.addEventListener("online", function () {
+        drenarFilaOffline();
       });
-    } else {
+    }
+
+    var iniciar = function () {
+      drenarFilaOffline();
       capturarBuscaDaURL();
       observarFormulariosBusca();
       observarDataLayer();
+    };
+
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", iniciar);
+    } else {
+      iniciar();
     }
   } catch (_) {
     // Falha silenciosa global

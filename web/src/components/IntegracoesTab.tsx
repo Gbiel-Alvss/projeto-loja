@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
+  AlertTriangle,
   Check,
   Code2,
   Copy,
@@ -7,8 +8,10 @@ import {
   FlaskConical,
   Link2,
   MessageSquare,
+  Package,
   RefreshCw,
   Send,
+  Sparkles,
   Store,
 } from 'lucide-react'
 import {
@@ -17,6 +20,7 @@ import {
   MarketplacePergunta,
   MarketplaceStatusItem,
   aprovarPerguntaMarketplace,
+  formatarCentavos,
   listarPerguntasMarketplace,
   listarStatusMarketplaces,
   obterChavesIntegracao,
@@ -24,6 +28,7 @@ import {
   sincronizarMarketplace,
 } from '../api'
 import { CanalEmblema } from './CanalEmblema'
+import { RegrasECopilotoPanel } from './RegrasECopilotoPanel'
 import { SimuladorBuscaTab } from './SimuladorBuscaTab'
 import { SimuladorWebhookTab } from './SimuladorWebhookTab'
 
@@ -36,7 +41,16 @@ interface Props {
   onAbrirConexao?: () => void
 }
 
-type SubAba = 'canais' | 'sdk' | 'laboratorio'
+type SubAba = 'canais' | 'copiloto' | 'sdk' | 'laboratorio'
+
+function parseProdutoResumo(raw?: string): { titulo?: string; preco_centavos?: number; estoque?: number } | null {
+  if (!raw) return null
+  try {
+    return JSON.parse(raw) as { titulo?: string; preco_centavos?: number; estoque?: number }
+  } catch {
+    return null
+  }
+}
 
 const CATALOGO_MARKETPLACES: { id: 'mercado_livre' | 'shopee'; nome: string; descricao: string }[] = [
   {
@@ -227,6 +241,16 @@ export function IntegracoesTab({ apiKey, tenantKey, webhookSecret, tenantIdPadra
           </button>
           <button
             type="button"
+            onClick={() => setSubAba('copiloto')}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium transition ${
+              subAba === 'copiloto' ? 'bg-[#27272C] text-[#FAFAFA]' : 'text-[#A1A1AA] hover:text-[#FAFAFA]'
+            }`}
+          >
+            <Sparkles className="h-3.5 w-3.5" strokeWidth={1.6} />
+            Regras da IA &amp; Copiloto
+          </button>
+          <button
+            type="button"
             onClick={() => setSubAba('sdk')}
             className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium transition ${
               subAba === 'sdk' ? 'bg-[#27272C] text-[#FAFAFA]' : 'text-[#A1A1AA] hover:text-[#FAFAFA]'
@@ -375,18 +399,61 @@ export function IntegracoesTab({ apiKey, tenantKey, webhookSecret, tenantIdPadra
                   <div className="space-y-4">
                     {perguntas.map((p) => {
                       const respondida = p.status === 'respondida'
+                      const prod = parseProdutoResumo(p.produto_resumo)
                       return (
                         <div key={p.id} className="dp-panel space-y-3 p-4">
                           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                            <span className="font-mono text-[#A1A1AA] tabular-nums">
-                              Anúncio {p.item_id || p.external_question_id}
-                            </span>
-                            <span
-                              className={`px-2.5 py-0.5 font-medium ${respondida ? 'dp-badge-ok' : 'dp-badge-warn'}`}
-                            >
-                              {respondida ? 'Respondida' : 'Aguardando aprovação'}
-                            </span>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-mono text-[#A1A1AA] tabular-nums">
+                                Anúncio {p.item_id || p.external_question_id}
+                              </span>
+                              {prod?.titulo && (
+                                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#27272C] bg-[#131316] px-2.5 py-0.5 text-[11px] text-[#FAFAFA]">
+                                  <Package className="h-3 w-3 text-[#9896FF]" strokeWidth={1.6} />
+                                  <span className="max-w-[220px] truncate">{prod.titulo}</span>
+                                  {typeof prod.preco_centavos === 'number' && prod.preco_centavos > 0 && (
+                                    <span className="font-mono text-[#34D399] tabular-nums">
+                                      {formatarCentavos(prod.preco_centavos)}
+                                    </span>
+                                  )}
+                                  {typeof prod.estoque === 'number' && (
+                                    <span className="text-[#71717A] tabular-nums">Est.: {prod.estoque}</span>
+                                  )}
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="flex items-center gap-2">
+                              {p.confianca && (
+                                <span
+                                  className={`px-2 py-0.5 text-[11px] font-medium ${
+                                    p.confianca === 'alta'
+                                      ? 'dp-badge-ok'
+                                      : p.confianca === 'baixa'
+                                        ? 'dp-badge-warn'
+                                        : 'dp-badge-accent'
+                                  }`}
+                                >
+                                  Confiança: {p.confianca}
+                                </span>
+                              )}
+                              <span
+                                className={`px-2.5 py-0.5 font-medium ${respondida ? 'dp-badge-ok' : 'dp-badge-warn'}`}
+                              >
+                                {respondida ? 'Respondida' : 'Aguardando aprovação'}
+                              </span>
+                            </div>
                           </div>
+
+                          {p.compliance_ajustado && (
+                            <div className="dp-badge-warn flex items-start gap-2 rounded-xl px-3 py-2 text-xs">
+                              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" strokeWidth={1.7} />
+                              <span>
+                                <strong>Compliance ajustado:</strong>{' '}
+                                {p.compliance_motivos || 'conteúdo externo removido'}. Revise antes de aprovar.
+                              </span>
+                            </div>
+                          )}
 
                           <p className="text-sm font-medium text-[#FAFAFA]">&ldquo;{p.pergunta}&rdquo;</p>
 
@@ -422,6 +489,8 @@ export function IntegracoesTab({ apiKey, tenantKey, webhookSecret, tenantIdPadra
           )}
         </div>
       )}
+
+      {subAba === 'copiloto' && apiKey && <RegrasECopilotoPanel apiKey={apiKey} />}
 
       {subAba === 'sdk' && (
         <section className="dp-card space-y-5 p-6">

@@ -3,28 +3,32 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import {
   BarChart3,
   FileSpreadsheet,
+  Inbox,
   KeyRound,
   LogOut,
   Menu,
   Plug,
   Plus,
+  RefreshCw,
   Search,
   ShoppingBag,
   Sparkles,
   TrendingUp,
   Users,
+  WifiOff,
   X,
 } from 'lucide-react'
-import { API_URL, ApiError, AuthMe, alterarSenhaUsuario, apiRequest, loginUsuario } from './api'
+import { API_URL, ApiError, AuthMe, alterarSenhaUsuario, apiRequest, loginUsuario, onApiIndisponivel, verificarHealthReady } from './api'
 import { ChatIATab } from './components/ChatIATab'
 import { EquipeTab } from './components/EquipeTab'
 import { GaTechLogo } from './components/GaTechLogo'
 import { IntegracoesTab } from './components/IntegracoesTab'
+import { LeadsTab } from './components/LeadsTab'
 import { MarketingTab } from './components/MarketingTab'
 import { PedidosTab } from './components/PedidosTab'
 import { RelatorioExecutivoTab } from './components/RelatorioExecutivoTab'
 
-type Secao = 'visao_geral' | 'pedidos' | 'ia' | 'integracoes' | 'equipe' | 'marketing'
+type Secao = 'visao_geral' | 'pedidos' | 'ia' | 'integracoes' | 'equipe' | 'leads' | 'marketing'
 type GrupoMenu = 'OPERAÇÃO' | 'INTELIGÊNCIA' | 'SISTEMA'
 
 const STORAGE_TOKEN = 'loja_api_key'
@@ -74,6 +78,8 @@ export default function App() {
   const [webhookSecret, setWebhookSecret] = useState(() => sessionStorage.getItem(STORAGE_WEBHOOK_SECRET) ?? '')
 
   const [apiOnline, setApiOnline] = useState<boolean | null>(null)
+  const [reconectando, setReconectando] = useState(false)
+  const [tentandoAgora, setTentandoAgora] = useState(false)
   const [identidade, setIdentidade] = useState<AuthMe | null>(null)
   const [verificandoAuth, setVerificandoAuth] = useState(Boolean(sessionStorage.getItem(STORAGE_TOKEN)))
   const [avisoSessao, setAvisoSessao] = useState('')
@@ -121,11 +127,12 @@ export default function App() {
   }, [])
 
   const verificarConexao = useCallback(async () => {
-    try {
-      await apiRequest('/health')
-      setApiOnline(true)
-    } catch {
-      setApiOnline(false)
+    const ready = await verificarHealthReady()
+    setApiOnline(ready)
+    if (!ready) {
+      setReconectando(true)
+    } else {
+      setReconectando(false)
     }
 
     if (!token.trim()) {
@@ -143,7 +150,9 @@ export default function App() {
       if (err instanceof ApiError && err.status === 401) {
         sair('Sua sessão expirou. Entre novamente para continuar.')
       } else {
-        setIdentidade(null)
+        // Falha de rede / 503 (cold start): mantém token/sessão intactos e ativa reconexão
+        setApiOnline(false)
+        setReconectando(true)
       }
     } finally {
       setVerificandoAuth(false)
@@ -153,6 +162,66 @@ export default function App() {
   useEffect(() => {
     void verificarConexao()
   }, [verificarConexao])
+
+  // Escuta falhas de rede / 503 em qualquer chamada da API sem derrubar a sessão JWT
+  useEffect(() => {
+    return onApiIndisponivel(() => {
+      setApiOnline(false)
+      setReconectando(true)
+    })
+  }, [])
+
+  // Polling leve em GET /health/ready com backoff progressivo (3s -> 6s -> 12s)
+  useEffect(() => {
+    if (!reconectando) return
+    let cancelado = false
+    const delays = [3000, 6000, 12000]
+    let tentativa = 0
+    let timerId: number | undefined
+
+    const tentar = async () => {
+      const ready = await verificarHealthReady()
+      if (cancelado) return
+      if (ready) {
+        setApiOnline(true)
+        setReconectando(false)
+        if (token.trim() && !identidade) {
+          void verificarConexao()
+        }
+        return
+      }
+      const espera = delays[Math.min(tentativa, delays.length - 1)]
+      tentativa++
+      timerId = window.setTimeout(() => {
+        void tentar()
+      }, espera)
+    }
+
+    timerId = window.setTimeout(() => {
+      void tentar()
+    }, delays[0])
+
+    return () => {
+      cancelado = true
+      if (timerId !== undefined) window.clearTimeout(timerId)
+    }
+  }, [reconectando, token, identidade, verificarConexao])
+
+  const tentarReconectarAgora = async () => {
+    setTentandoAgora(true)
+    try {
+      const ready = await verificarHealthReady()
+      if (ready) {
+        setApiOnline(true)
+        setReconectando(false)
+        if (token.trim() && !identidade) {
+          await verificarConexao()
+        }
+      }
+    } finally {
+      setTentandoAgora(false)
+    }
+  }
 
   // Atalho de teclado `/` para focar busca rápida
   useEffect(() => {
@@ -170,8 +239,12 @@ export default function App() {
 
   const itensMenu = useMemo(() => {
     const role = (identidade?.role ?? 'admin').toLowerCase()
-    return MENU_POR_CARGO[role] ?? MENU_POR_CARGO.admin
-  }, [identidade?.role])
+    const base = [...(MENU_POR_CARGO[role] ?? MENU_POR_CARGO.admin)]
+    if (role === 'admin' && identidade?.is_leads_owner) {
+      base.push({ id: 'leads', label: 'Leads', grupo: 'SISTEMA', icone: Inbox })
+    }
+    return base
+  }, [identidade?.is_leads_owner, identidade?.role])
 
   const gruposMenu = useMemo(() => {
     const ordem: GrupoMenu[] = ['OPERAÇÃO', 'INTELIGÊNCIA', 'SISTEMA']
@@ -602,6 +675,27 @@ export default function App() {
           </div>
         </header>
 
+        {/* Banner discreto de reconexão / cold start */}
+        {reconectando && (
+          <div className="no-print border-b border-[#FBBF24]/25 bg-[#FBBF24]/10 px-5 py-2.5">
+            <div className="mx-auto flex max-w-[1240px] flex-wrap items-center justify-between gap-3 text-xs text-[#FDE68A]">
+              <div className="flex items-center gap-2">
+                <WifiOff className="h-3.5 w-3.5 shrink-0 text-[#FBBF24]" strokeWidth={1.7} />
+                <span>Reconectando ao servidor — seus dados estão seguros. Tentando novamente...</span>
+              </div>
+              <button
+                type="button"
+                disabled={tentandoAgora}
+                onClick={() => void tentarReconectarAgora()}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#FBBF24]/40 bg-[#0A0A0C]/60 px-3 py-1 text-[11px] font-medium text-[#FAFAFA] transition hover:border-[#FBBF24] disabled:opacity-50"
+              >
+                <RefreshCw className={`h-3 w-3 ${tentandoAgora ? 'animate-spin' : ''}`} strokeWidth={1.7} />
+                {tentandoAgora ? 'Verificando...' : 'Tentar agora'}
+              </button>
+            </div>
+          </div>
+        )}
+
         <main className="mx-auto w-full max-w-[1240px] flex-1 px-5 py-7">
           {secao === 'visao_geral' && (
             <RelatorioExecutivoTab apiKey={token.trim()} buscaRapida={buscaGlobal} />
@@ -626,6 +720,9 @@ export default function App() {
           )}
           {secao === 'equipe' && (
             <EquipeTab apiKey={token.trim()} usuarioAtualId={identidade.id} buscaRapida={buscaGlobal} />
+          )}
+          {secao === 'leads' && identidade.is_leads_owner && (
+            <LeadsTab apiKey={token.trim()} buscaRapida={buscaGlobal} />
           )}
           {secao === 'marketing' && <MarketingTab apiKey={token.trim()} buscaRapida={buscaGlobal} />}
         </main>

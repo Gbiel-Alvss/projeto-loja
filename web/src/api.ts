@@ -1,11 +1,66 @@
 export const API_URL = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/+$/, '') || 'http://localhost:8080'
 
+type IndisponivelListener = () => void
+const indisponivelListeners = new Set<IndisponivelListener>()
+
+export function onApiIndisponivel(listener: IndisponivelListener): () => void {
+  indisponivelListeners.add(listener)
+  return () => {
+    indisponivelListeners.delete(listener)
+  }
+}
+
+function notificarApiIndisponivel() {
+  indisponivelListeners.forEach((fn) => {
+    try {
+      fn()
+    } catch {
+      // ignora erro de listener
+    }
+  })
+}
+
+export async function verificarHealthReady(): Promise<boolean> {
+  try {
+    const resp = await fetch(`${API_URL}/health/ready`, { method: 'GET' })
+    return resp.ok
+  } catch {
+    return false
+  }
+}
+
 export interface AuthMe {
   id?: number
   tenant_id: string
   role: string
   nome?: string
   email?: string
+  is_leads_owner?: boolean
+}
+
+export type LeadStatus = 'novo' | 'em_contato' | 'qualificado' | 'convertido' | 'descartado'
+
+export interface Lead {
+  id: number
+  nome: string
+  email: string
+  whatsapp: string
+  empresa: string
+  canais: string
+  mensagem: string
+  status: LeadStatus | string
+  origem: string
+  consentimento_lgpd: boolean
+  consentido_em: string
+  criado_em: string
+}
+
+export interface ListarLeadsResponse {
+  leads: Lead[]
+  total: number
+  page: number
+  limit: number
+  total_pages: number
 }
 
 export interface UsuarioEquipe {
@@ -136,8 +191,47 @@ export interface MarketplacePergunta {
   sugestao_ia: string
   resposta_final: string
   status: string
+  confianca?: string
+  compliance_ajustado?: boolean
+  compliance_motivos?: string
+  produto_resumo?: string
   created_at: string
   respondida_em?: string
+}
+
+export interface RegrasLoja {
+  prazo_postagem: string
+  emite_nota_fiscal: string
+  horario_atendimento: string
+  garantia_loja: string
+  retirada_local: string
+  tom_de_voz: string
+  observacoes_extras: string
+  atualizado_em?: string
+}
+
+export interface ProdutoContexto {
+  canal: string
+  item_id: string
+  titulo: string
+  preco_centavos: number
+  estoque: number
+  status: string
+  condicao?: string
+  garantia?: string
+}
+
+export interface ResultadoAtendimento {
+  canal: string
+  item_id?: string
+  resposta_sugerida: string
+  confianca: 'alta' | 'media' | 'baixa' | string
+  compliance_ajustado: boolean
+  compliance_motivos?: string[]
+  produto_encontrado: boolean
+  produto?: ProdutoContexto
+  aviso?: string
+  exemplos_usados: number
 }
 
 export interface MarketplaceSyncResponse {
@@ -217,11 +311,21 @@ export async function apiRequest<T>(
     headers['Content-Type'] = 'application/json; charset=utf-8'
   }
 
-  const resp = await fetch(`${API_URL}${path}`, {
-    method: options.method ?? 'GET',
-    headers,
-    body: options.body,
-  })
+  let resp: Response
+  try {
+    resp = await fetch(`${API_URL}${path}`, {
+      method: options.method ?? 'GET',
+      headers,
+      body: options.body,
+    })
+  } catch (err) {
+    notificarApiIndisponivel()
+    throw err
+  }
+
+  if (resp.status === 503) {
+    notificarApiIndisponivel()
+  }
 
   const text = await resp.text()
   let parsed: unknown = null
@@ -368,6 +472,47 @@ export async function obterChavesIntegracao(apiKey: string): Promise<Integracoes
   return data
 }
 
+export async function obterRegrasLoja(apiKey: string): Promise<RegrasLoja> {
+  const { data } = await apiRequest<RegrasLoja>('/ia/regras-loja', { apiKey })
+  return data
+}
+
+export async function salvarRegrasLoja(apiKey: string, regras: RegrasLoja): Promise<RegrasLoja> {
+  const { data } = await apiRequest<RegrasLoja>('/ia/regras-loja', {
+    method: 'PUT',
+    apiKey,
+    body: JSON.stringify(regras),
+  })
+  return data
+}
+
+export async function gerarCopilotoResposta(
+  apiKey: string,
+  payload: { canal: string; item_id?: string; pergunta: string },
+): Promise<ResultadoAtendimento> {
+  const { data } = await apiRequest<ResultadoAtendimento>('/ia/copiloto-resposta', {
+    method: 'POST',
+    apiKey,
+    body: JSON.stringify(payload),
+  })
+  return data
+}
+
+export async function aprovarCopilotoResposta(
+  apiKey: string,
+  payload: { canal: string; item_id?: string; pergunta: string; resposta: string },
+): Promise<{ status: string; compliance_ajustado: boolean; resposta_final: string }> {
+  const { data } = await apiRequest<{ status: string; compliance_ajustado: boolean; resposta_final: string }>(
+    '/ia/copiloto-resposta/aprovar',
+    {
+      method: 'POST',
+      apiKey,
+      body: JSON.stringify(payload),
+    },
+  )
+  return data
+}
+
 export interface SSEHandlers {
   onStatus?: (data: { step?: string; tool?: string }) => void
   onDelta?: (text: string) => void
@@ -461,4 +606,26 @@ export async function streamPerguntaIA(
   if (buffer.trim()) {
     processarBloco(buffer)
   }
+}
+
+export async function listarLeadsAdmin(
+  apiKey: string,
+  params: { status?: string; page?: number; limit?: number } = {},
+): Promise<ListarLeadsResponse> {
+  const qs = new URLSearchParams()
+  if (params.status) qs.set('status', params.status)
+  if (params.page) qs.set('page', String(params.page))
+  if (params.limit) qs.set('limit', String(params.limit))
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+  const { data } = await apiRequest<ListarLeadsResponse>(`/admin/leads${suffix}`, { apiKey })
+  return data
+}
+
+export async function atualizarStatusLeadAdmin(apiKey: string, id: number, status: LeadStatus): Promise<Lead> {
+  const { data } = await apiRequest<Lead>(`/admin/leads/${id}/status`, {
+    method: 'PATCH',
+    apiKey,
+    body: JSON.stringify({ status }),
+  })
+  return data
 }

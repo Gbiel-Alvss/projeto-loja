@@ -75,6 +75,19 @@ func (r *Repository) ListarConexoes(ctx context.Context) ([]MarketplaceConexao, 
 	return lista, err
 }
 
+// ListarConexoesAtivas lista todas as conexões ativas de marketplaces para reconciliação periódica em background.
+func (r *Repository) ListarConexoesAtivas(ctx context.Context) ([]MarketplaceConexao, error) {
+	if r == nil || r.db == nil {
+		return nil, nil
+	}
+	var lista []MarketplaceConexao
+	err := r.dbCtx(ctx).
+		Where("ativo = ?", true).
+		Order("id ASC").
+		Find(&lista).Error
+	return lista, err
+}
+
 func (r *Repository) BuscarConexao(ctx context.Context, provedor string) (MarketplaceConexao, error) {
 	tenantID, err := tenant.ExigirTenantID(ctx)
 	if err != nil {

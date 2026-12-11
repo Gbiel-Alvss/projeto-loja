@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { RefreshCw } from 'lucide-react'
+import { Package, RefreshCw, ShieldAlert } from 'lucide-react'
 import {
   ApiError,
   MarketplacePergunta,
@@ -8,6 +8,7 @@ import {
   aprovarPerguntaMarketplace,
   listarPerguntasMarketplace,
 } from '../api'
+import { RegrasECopilotoPanel } from './RegrasECopilotoPanel'
 
 interface Props {
   apiKey: string
@@ -215,12 +216,44 @@ export function MarketingTab({ apiKey, buscaRapida = '' }: Props) {
               const respondida = p.status === 'respondida'
               return (
                 <div key={p.id} className="dp-panel space-y-3 p-4">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-mono text-[#A1A1AA]">Anúncio {p.item_id || p.external_question_id}</span>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-[#A1A1AA]">Anúncio {p.item_id || p.external_question_id}</span>
+                      {p.confianca && (
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                            p.confianca === 'alta'
+                              ? 'bg-[#34D399]/10 text-[#34D399]'
+                              : p.confianca === 'media'
+                                ? 'bg-[#FBBF24]/10 text-[#FBBF24]'
+                                : 'bg-[#F87171]/10 text-[#F87171]'
+                          }`}
+                        >
+                          Confiança {p.confianca === 'alta' ? 'Alta' : p.confianca === 'media' ? 'Média' : 'Baixa'}
+                        </span>
+                      )}
+                    </div>
                     <span className={`px-2.5 py-0.5 font-medium ${respondida ? 'dp-badge-ok' : 'dp-badge-warn'}`}>
                       {respondida ? 'Respondida' : 'Aguardando aprovação'}
                     </span>
                   </div>
+
+                  {p.produto_resumo && (
+                    <div className="flex items-center gap-2 rounded-lg border border-[#1F1F24] bg-[#0A0A0C] px-3 py-1.5 text-xs text-[#A1A1AA]">
+                      <Package className="h-3.5 w-3.5 shrink-0 text-[#9896FF]" strokeWidth={1.6} />
+                      <span className="truncate">{p.produto_resumo}</span>
+                    </div>
+                  )}
+
+                  {p.compliance_ajustado && (
+                    <div className="flex items-start gap-2 rounded-lg border border-[#FBBF24]/30 bg-[#FBBF24]/10 px-3 py-2 text-xs text-[#FBBF24]">
+                      <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" strokeWidth={1.6} />
+                      <span>
+                        Aviso de compliance: a sugestão foi ajustada automaticamente para evitar contato externo ou links proibidos.
+                      </span>
+                    </div>
+                  )}
+
                   <p className="text-sm font-medium text-[#FAFAFA]">&ldquo;{p.pergunta}&rdquo;</p>
                   <textarea
                     rows={3}
@@ -248,6 +281,8 @@ export function MarketingTab({ apiKey, buscaRapida = '' }: Props) {
           </div>
         )}
       </section>
+
+      <RegrasECopilotoPanel apiKey={apiKey} />
     </div>
   )
 }

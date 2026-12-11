@@ -33,6 +33,10 @@ func TestMigrationsFS_ContemArquivosUpEDown(t *testing.T) {
 		"0009_marketplace_conexoes.down.sql",
 		"0010_usuarios.up.sql",
 		"0010_usuarios.down.sql",
+		"0011_regras_loja.up.sql",
+		"0011_regras_loja.down.sql",
+		"0012_leads.up.sql",
+		"0012_leads.down.sql",
 	}
 
 	for _, caminho := range arquivosEsperados {

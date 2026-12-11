@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -34,9 +35,13 @@ func NovoHandler(repo *Repository) *Handler {
 // @Failure      401  {object}  map[string]string
 // @Router       /auth/me [get]
 func (h *Handler) AuthMeHandler(c *gin.Context) {
+	tenantID := tenant.TenantIDDoContexto(c.Request.Context())
+	role := c.GetString("user_role")
+	ownerTenant := strings.TrimSpace(os.Getenv("LEADS_OWNER_TENANT_ID"))
 	resp := gin.H{
-		"tenant_id": tenant.TenantIDDoContexto(c.Request.Context()),
-		"role":      c.GetString("user_role"),
+		"tenant_id":      tenantID,
+		"role":           role,
+		"is_leads_owner": ownerTenant != "" && tenantID == ownerTenant && role == "admin",
 	}
 	if uid, ok := c.Get("user_id"); ok {
 		resp["id"] = uid

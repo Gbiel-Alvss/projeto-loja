@@ -60,6 +60,8 @@ type Config struct {
 	JWTExpirationMinutes     int
 	AdminEmail               string
 	AdminPassword            string
+	LeadsOwnerTenantID       string
+	LeadsWebhookURL          string
 }
 
 func (c Config) SegredoWebhookDoTenant(tenantID string) (string, bool) {
@@ -311,6 +313,8 @@ func LoadConfig() (Config, error) {
 		JWTExpirationMinutes:     lerIntPositivoEnv("JWT_EXPIRATION_MINUTES", DefaultJWTExpMinutes),
 		AdminEmail:               strings.TrimSpace(os.Getenv("ADMIN_EMAIL")),
 		AdminPassword:            os.Getenv("ADMIN_PASSWORD"),
+		LeadsOwnerTenantID:       strings.TrimSpace(os.Getenv("LEADS_OWNER_TENANT_ID")),
+		LeadsWebhookURL:          strings.TrimSpace(os.Getenv("LEADS_WEBHOOK_URL")),
 	}, nil
 }
 
