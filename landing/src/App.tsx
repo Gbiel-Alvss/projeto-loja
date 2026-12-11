@@ -25,6 +25,7 @@ import { PanelPreview } from './components/PanelPreview'
 const API_URL = ((import.meta.env.VITE_API_URL as string | undefined)?.trim() || 'http://localhost:8080').replace(/\/+$/, '')
 const APP_URL = (import.meta.env.VITE_APP_URL as string | undefined)?.trim() || 'http://localhost:5173'
 const WHATSAPP_NUMBER = (import.meta.env.VITE_WHATSAPP_NUMBER as string | undefined)?.trim() || ''
+const TURNSTILE_SITE_KEY = (import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined)?.trim() || ''
 
 const INTEGRACOES = [
   {
@@ -616,6 +617,7 @@ export default function App() {
         onFechar={() => setModalAberto(false)}
         apiUrl={API_URL}
         whatsappNumber={WHATSAPP_NUMBER}
+        turnstileSiteKey={TURNSTILE_SITE_KEY}
       />
     </div>
   )

@@ -65,7 +65,8 @@ type CriarLeadRequest struct {
 	Mensagem          string `json:"mensagem"`
 	Origem            string `json:"origem,omitempty"`
 	ConsentimentoLGPD bool   `json:"consentimento_lgpd"`
-	Website           string `json:"website,omitempty"` // Honeypot anti-bot
+	Website           string `json:"website,omitempty"`         // Honeypot anti-bot
+	TurnstileToken    string `json:"turnstile_token,omitempty"` // Cloudflare Turnstile
 }
 
 type AtualizarStatusLeadRequest struct {

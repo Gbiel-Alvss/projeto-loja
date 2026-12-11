@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -291,5 +292,181 @@ func TestAdminLeadsBloqueadoSemOwnerTenantERBACRestrito(t *testing.T) {
 	_ = json.Unmarshal(w.Body.Bytes(), &filtrado)
 	if filtrado.Total != 1 || filtrado.Leads[0].Status != leads.StatusQualificado {
 		t.Fatalf("filtro status falhou: %+v", filtrado)
+	}
+}
+
+type turnstileVerifierStub struct {
+	chamadas   atomic.Int32
+	ultimoTok  string
+	ultimoIP   string
+	errRetorno error
+}
+
+func (s *turnstileVerifierStub) Verify(_ context.Context, token, remoteIP string) error {
+	s.chamadas.Add(1)
+	s.ultimoTok = token
+	s.ultimoIP = remoteIP
+	return s.errRetorno
+}
+
+func TestPublicLeadsTurnstileFluxoCompleto(t *testing.T) {
+	env := setupTestEnv(t)
+	stub := &turnstileVerifierStub{}
+	env.app.LeadsService.SetTurnstileVerifier(stub)
+
+	router := env.app.SetupRouter(RouterOptions{
+		LeadsLimiter: NovoRateLimiter(50, 15*time.Minute),
+	})
+
+	// 1. Token ausente quando verifier esta ativo -> 400 e nao grava no banco
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/public/leads", strings.NewReader(`{"nome":"Ana","email":"ana@loja.com","consentimento_lgpd":true}`))
+	req.Header.Set("Content-Type", "application/json")
+	router.ServeHTTP(w, req)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("token ausente: esperado 400, obteve %d (%s)", w.Code, w.Body.String())
+	}
+	if stub.chamadas.Load() != 0 {
+		t.Fatalf("nao deveria chamar verifier quando token esta vazio")
+	}
+
+	// 2. Honeypot preenchido -> 201 silencioso SEM chamar verifier e SEM gravar no banco
+	w = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/public/leads", strings.NewReader(`{"nome":"Bot","email":"bot@spam.com","website":"https://bot.site","consentimento_lgpd":true}`))
+	req.Header.Set("Content-Type", "application/json")
+	router.ServeHTTP(w, req)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("honeypot com turnstile ativo: esperado 201, obteve %d", w.Code)
+	}
+	if stub.chamadas.Load() != 0 {
+		t.Fatalf("honeypot nao deveria chamar verifier")
+	}
+
+	// 3. Token rejeitado pelo verifier -> 400 e nao grava no banco
+	stub.errRetorno = leads.ErrTurnstileInvalido
+	w = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/public/leads", strings.NewReader(`{"nome":"Ana","email":"ana@loja.com","consentimento_lgpd":true,"turnstile_token":"tok-invalido"}`))
+	req.Header.Set("Content-Type", "application/json")
+	router.ServeHTTP(w, req)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("token invalido: esperado 400, obteve %d (%s)", w.Code, w.Body.String())
+	}
+	var count int64
+	env.db.Model(&leads.Lead{}).Count(&count)
+	if count != 0 {
+		t.Fatalf("token invalido nao pode gravar no banco: count=%d", count)
+	}
+
+	// 4. Erro de rede/timeout na Cloudflare -> 503 e nao grava no banco
+	stub.errRetorno = leads.ErrTurnstileIndisponivel
+	w = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/public/leads", strings.NewReader(`{"nome":"Ana","email":"ana@loja.com","consentimento_lgpd":true,"turnstile_token":"tok-rede"}`))
+	req.Header.Set("Content-Type", "application/json")
+	router.ServeHTTP(w, req)
+	if w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("erro rede turnstile: esperado 503, obteve %d (%s)", w.Code, w.Body.String())
+	}
+	env.db.Model(&leads.Lead{}).Count(&count)
+	if count != 0 {
+		t.Fatalf("erro 503 nao pode gravar no banco: count=%d", count)
+	}
+
+	// 5. Token valido -> 201 e grava no banco
+	stub.errRetorno = nil
+	w = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/public/leads", strings.NewReader(`{"nome":"Ana Paula","email":"ana@loja.com","consentimento_lgpd":true,"turnstile_token":"tok-ok-123"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.RemoteAddr = "198.51.100.77:5555"
+	router.ServeHTTP(w, req)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("token valido: esperado 201, obteve %d (%s)", w.Code, w.Body.String())
+	}
+	if stub.ultimoTok != "tok-ok-123" || stub.ultimoIP != "198.51.100.77" {
+		t.Fatalf("verifier recebeu parametros incorretos: tok=%q ip=%q", stub.ultimoTok, stub.ultimoIP)
+	}
+	env.db.Model(&leads.Lead{}).Count(&count)
+	if count != 1 {
+		t.Fatalf("esperava 1 lead gravado apos token valido, obteve %d", count)
+	}
+}
+
+func TestCloudflareTurnstileVerifierHTTP(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.Header.Get("Content-Type"), "application/x-www-form-urlencoded") {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if err := r.ParseForm(); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if r.FormValue("secret") != "secret-test" {
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": false})
+			return
+		}
+		switch r.FormValue("response") {
+		case "valid-token":
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": true})
+		case "bad-token":
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": false, "error-codes": []string{"invalid-input-response"}})
+		default:
+			w.WriteHeader(http.StatusBadGateway)
+		}
+	}))
+	defer srv.Close()
+
+	v := leads.NovoCloudflareTurnstileVerifier("secret-test")
+	v.Endpoint = srv.URL
+	v.HTTPClient = srv.Client()
+
+	if err := v.Verify(context.Background(), "valid-token", "203.0.113.10"); err != nil {
+		t.Fatalf("esperava sucesso para valid-token, obteve %v", err)
+	}
+	if err := v.Verify(context.Background(), "bad-token", "203.0.113.10"); err != leads.ErrTurnstileInvalido {
+		t.Fatalf("esperava ErrTurnstileInvalido, obteve %v", err)
+	}
+	if err := v.Verify(context.Background(), "server-error", "203.0.113.10"); err == nil || !strings.Contains(err.Error(), "indisponível") {
+		t.Fatalf("esperava ErrTurnstileIndisponivel em status 502, obteve %v", err)
+	}
+}
+
+func TestPublicLeadsIPRealAtrasDeProxyConfiavel(t *testing.T) {
+	env := setupTestEnv(t)
+	router := env.app.SetupRouter(RouterOptions{
+		LeadsLimiter:   NovoRateLimiter(1, 15*time.Minute),
+		TrustedProxies: []string{"10.0.0.0/8"},
+	})
+
+	// Visitante 1 (IP real 203.0.113.1) passando pelo mesmo proxy 10.0.0.5 -> 201
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/public/leads", strings.NewReader(`{"nome":"Cliente 1","email":"c1@loja.com","consentimento_lgpd":true}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Forwarded-For", "203.0.113.1")
+	req.RemoteAddr = "10.0.0.5:40001"
+	router.ServeHTTP(w, req)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("visitante 1: esperado 201, obteve %d", w.Code)
+	}
+
+	// Visitante 2 (IP real 203.0.113.2) pelo MESMO proxy 10.0.0.5 -> deve ter balde proprio e receber 201!
+	w = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/public/leads", strings.NewReader(`{"nome":"Cliente 2","email":"c2@loja.com","consentimento_lgpd":true}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Forwarded-For", "203.0.113.2")
+	req.RemoteAddr = "10.0.0.5:40002"
+	router.ServeHTTP(w, req)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("visitante 2 atras do mesmo proxy: esperado 201 (balde independente), obteve %d", w.Code)
+	}
+
+	// Visitante 1 novamente -> 429 (rate limit do balde 203.0.113.1)
+	w = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/public/leads", strings.NewReader(`{"nome":"Cliente 1 bis","email":"c1b@loja.com","consentimento_lgpd":true}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Forwarded-For", "203.0.113.1")
+	req.RemoteAddr = "10.0.0.5:40003"
+	router.ServeHTTP(w, req)
+	if w.Code != http.StatusTooManyRequests {
+		t.Fatalf("visitante 1 segunda req: esperado 429, obteve %d", w.Code)
 	}
 }

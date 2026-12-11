@@ -44,6 +44,18 @@ func (h *Handler) CriarLeadPublicoHandler(c *gin.Context) {
 
 	res, err := h.service.CapturarLeadPublico(c.Request.Context(), req, c.ClientIP())
 	if err != nil {
+		if errors.Is(err, ErrTurnstileIndisponivel) {
+			c.JSON(http.StatusServiceUnavailable, gin.H{
+				"error": "Serviço de verificação de segurança temporariamente indisponível. Tente novamente em instantes.",
+			})
+			return
+		}
+		if errors.Is(err, ErrTurnstileObrigatorio) || errors.Is(err, ErrTurnstileInvalido) {
+			c.JSON(http.StatusBadRequest, gin.H{
+				"error": "Verificação de segurança inválida. Recarregue e tente novamente.",
+			})
+			return
+		}
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}

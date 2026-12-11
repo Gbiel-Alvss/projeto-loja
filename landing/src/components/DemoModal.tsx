@@ -1,18 +1,67 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { ArrowUpRight, CheckCircle2, Loader2, X } from 'lucide-react'
+import { ArrowUpRight, CheckCircle2, Loader2, ShieldCheck, X } from 'lucide-react'
+
+declare global {
+  interface Window {
+    turnstile?: {
+      render: (
+        container: HTMLElement,
+        options: {
+          sitekey: string
+          theme?: 'light' | 'dark' | 'auto'
+          callback?: (token: string) => void
+          'expired-callback'?: () => void
+          'error-callback'?: () => void
+        },
+      ) => string
+      reset: (widgetId?: string) => void
+      remove: (widgetId?: string) => void
+    }
+  }
+}
 
 interface Props {
   aberto: boolean
   onFechar: () => void
   apiUrl: string
   whatsappNumber: string
+  turnstileSiteKey?: string
 }
 
 const CANAIS_OPCOES = ['Site Próprio', 'Mercado Livre', 'Shopee', 'Shopify', 'WooCommerce']
 const REQUEST_TIMEOUT_MS = 30_000
+const TURNSTILE_SCRIPT_ID = 'cf-turnstile-script'
+const TURNSTILE_SCRIPT_SRC = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
 
-export function DemoModal({ aberto, onFechar, apiUrl, whatsappNumber }: Props) {
+function carregarScriptTurnstile(): Promise<void> {
+  if (typeof window === 'undefined') return Promise.resolve()
+  if (window.turnstile) return Promise.resolve()
+
+  return new Promise((resolve, reject) => {
+    const existente = document.getElementById(TURNSTILE_SCRIPT_ID) as HTMLScriptElement | null
+    if (existente) {
+      if (window.turnstile) {
+        resolve()
+        return
+      }
+      existente.addEventListener('load', () => resolve(), { once: true })
+      existente.addEventListener('error', () => reject(new Error('Falha ao carregar script Turnstile')), { once: true })
+      return
+    }
+
+    const script = document.createElement('script')
+    script.id = TURNSTILE_SCRIPT_ID
+    script.src = TURNSTILE_SCRIPT_SRC
+    script.async = true
+    script.defer = true
+    script.onload = () => resolve()
+    script.onerror = () => reject(new Error('Falha ao carregar script Turnstile'))
+    document.head.appendChild(script)
+  })
+}
+
+export function DemoModal({ aberto, onFechar, apiUrl, whatsappNumber, turnstileSiteKey = '' }: Props) {
   const [nome, setNome] = useState('')
   const [email, setEmail] = useState('')
   const [whatsapp, setWhatsapp] = useState('')
@@ -21,11 +70,94 @@ export function DemoModal({ aberto, onFechar, apiUrl, whatsappNumber }: Props) {
   const [mensagem, setMensagem] = useState('')
   const [consentimentoLGPD, setConsentimentoLGPD] = useState(false)
   const [website, setWebsite] = useState('') // Honeypot anti-bot
+  const [turnstileToken, setTurnstileToken] = useState('')
+  const [turnstileErro, setTurnstileErro] = useState(false)
   const [enviando, setEnviando] = useState(false)
   const [enviado, setEnviado] = useState(false)
   const [mensagemRetorno, setMensagemRetorno] = useState('')
   const [erro, setErro] = useState('')
   const reduceMotion = useReducedMotion()
+
+  const turnstileContainerRef = useRef<HTMLDivElement | null>(null)
+  const turnstileWidgetIdRef = useRef<string | null>(null)
+  const turnstileAtivo = Boolean(turnstileSiteKey.trim())
+
+  const resetarTurnstile = useCallback(() => {
+    setTurnstileToken('')
+    if (turnstileWidgetIdRef.current && window.turnstile) {
+      try {
+        window.turnstile.reset(turnstileWidgetIdRef.current)
+      } catch {
+        // Ignora caso o widget já tenha sido desmontado
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!aberto || enviado || !turnstileAtivo) {
+      if (turnstileWidgetIdRef.current && window.turnstile) {
+        try {
+          window.turnstile.remove(turnstileWidgetIdRef.current)
+        } catch {
+          // Ignora erro ao remover widget
+        }
+        turnstileWidgetIdRef.current = null
+      }
+      setTurnstileToken('')
+      return
+    }
+
+    let cancelado = false
+    setTurnstileErro(false)
+    setTurnstileToken('')
+
+    carregarScriptTurnstile()
+      .then(() => {
+        if (cancelado || !turnstileContainerRef.current || !window.turnstile) return
+        if (turnstileWidgetIdRef.current) {
+          try {
+            window.turnstile.reset(turnstileWidgetIdRef.current)
+            return
+          } catch {
+            turnstileWidgetIdRef.current = null
+          }
+        }
+        turnstileWidgetIdRef.current = window.turnstile.render(turnstileContainerRef.current, {
+          sitekey: turnstileSiteKey.trim(),
+          theme: 'light',
+          callback: (token: string) => {
+            if (!cancelado) {
+              setTurnstileToken(token)
+              setTurnstileErro(false)
+            }
+          },
+          'expired-callback': () => {
+            if (!cancelado) setTurnstileToken('')
+          },
+          'error-callback': () => {
+            if (!cancelado) {
+              setTurnstileToken('')
+              setTurnstileErro(true)
+            }
+          },
+        })
+      })
+      .catch(() => {
+        if (!cancelado) setTurnstileErro(true)
+      })
+
+    return () => {
+      cancelado = true
+      if (turnstileWidgetIdRef.current && window.turnstile) {
+        try {
+          window.turnstile.remove(turnstileWidgetIdRef.current)
+        } catch {
+          // Ignora erro ao desmontar
+        }
+        turnstileWidgetIdRef.current = null
+      }
+    }
+  }, [aberto, enviado, turnstileAtivo, turnstileSiteKey])
 
   const toggleCanal = (canal: string) => {
     setCanais((prev) => (prev.includes(canal) ? prev.filter((c) => c !== canal) : [...prev, canal]))
@@ -64,6 +196,10 @@ export function DemoModal({ aberto, onFechar, apiUrl, whatsappNumber }: Props) {
       setErro('Confirme o consentimento LGPD para podermos retornar seu contato.')
       return
     }
+    if (turnstileAtivo && !turnstileToken) {
+      setErro('Aguarde a conclusão da verificação de segurança antes de enviar.')
+      return
+    }
 
     setEnviando(true)
     const controller = new AbortController()
@@ -86,6 +222,7 @@ export function DemoModal({ aberto, onFechar, apiUrl, whatsappNumber }: Props) {
           origem: 'landing',
           consentimento_lgpd: true,
           website,
+          ...(turnstileAtivo ? { turnstile_token: turnstileToken } : {}),
         }),
       })
 
@@ -102,6 +239,7 @@ export function DemoModal({ aberto, onFechar, apiUrl, whatsappNumber }: Props) {
         } else {
           setErro(dados.error || 'Não foi possível enviar sua solicitação agora. Tente novamente em instantes.')
         }
+        resetarTurnstile()
         return
       }
 
@@ -115,6 +253,7 @@ export function DemoModal({ aberto, onFechar, apiUrl, whatsappNumber }: Props) {
       } else {
         setErro('Não foi possível conectar ao servidor no momento. Verifique sua conexão e tente novamente.')
       }
+      resetarTurnstile()
     } finally {
       window.clearTimeout(timer)
       setEnviando(false)
@@ -125,8 +264,11 @@ export function DemoModal({ aberto, onFechar, apiUrl, whatsappNumber }: Props) {
     if (enviando) return
     setEnviado(false)
     setErro('')
+    resetarTurnstile()
     onFechar()
   }
+
+  const podeEnviar = !enviando && (!turnstileAtivo || Boolean(turnstileToken))
 
   return (
     <AnimatePresence>
@@ -329,6 +471,23 @@ export function DemoModal({ aberto, onFechar, apiUrl, whatsappNumber }: Props) {
                   </span>
                 </label>
 
+                {turnstileAtivo && (
+                  <div className="space-y-1.5">
+                    <div ref={turnstileContainerRef} className="min-h-[65px]" />
+                    {!turnstileToken && !turnstileErro && (
+                      <p className="inline-flex items-center gap-1.5 text-[11px] text-[#71717A]">
+                        <ShieldCheck className="h-3.5 w-3.5 text-[#2563EB]" strokeWidth={1.7} />
+                        Conclua a verificação de segurança acima para habilitar o envio.
+                      </p>
+                    )}
+                    {turnstileErro && (
+                      <p className="text-xs text-red-700">
+                        Não foi possível carregar a verificação de segurança. Recarregue a página e tente novamente.
+                      </p>
+                    )}
+                  </div>
+                )}
+
                 {enviando && (
                   <p className="text-xs text-[#71717A]">
                     Enviando sua solicitação... Isso pode levar alguns segundos se o servidor estiver iniciando.
@@ -346,8 +505,8 @@ export function DemoModal({ aberto, onFechar, apiUrl, whatsappNumber }: Props) {
                   </button>
                   <button
                     type="submit"
-                    disabled={enviando}
-                    className="inline-flex items-center gap-2 rounded-full bg-[#0B0B0D] px-6 py-2.5 text-sm font-medium text-white transition hover:bg-[#27272A] disabled:opacity-70"
+                    disabled={!podeEnviar}
+                    className="inline-flex items-center gap-2 rounded-full bg-[#0B0B0D] px-6 py-2.5 text-sm font-medium text-white transition hover:bg-[#27272A] disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {enviando && <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.8} />}
                     {enviando ? 'Enviando...' : 'Solicitar Demonstração'}

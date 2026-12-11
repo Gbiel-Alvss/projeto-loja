@@ -62,6 +62,7 @@ type Config struct {
 	AdminPassword            string
 	LeadsOwnerTenantID       string
 	LeadsWebhookURL          string
+	TurnstileSecretKey       string
 }
 
 func (c Config) SegredoWebhookDoTenant(tenantID string) (string, bool) {
@@ -315,6 +316,7 @@ func LoadConfig() (Config, error) {
 		AdminPassword:            os.Getenv("ADMIN_PASSWORD"),
 		LeadsOwnerTenantID:       strings.TrimSpace(os.Getenv("LEADS_OWNER_TENANT_ID")),
 		LeadsWebhookURL:          strings.TrimSpace(os.Getenv("LEADS_WEBHOOK_URL")),
+		TurnstileSecretKey:       strings.TrimSpace(os.Getenv("TURNSTILE_SECRET_KEY")),
 	}, nil
 }
 

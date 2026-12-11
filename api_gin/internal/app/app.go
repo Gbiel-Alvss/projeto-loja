@@ -110,6 +110,9 @@ func New(db *gorm.DB, m *metrics.LojaMetrics) *Application {
 
 	leadsRepo := leads.NovoRepository(db)
 	leadsService := leads.NovoService(leadsRepo, os.Getenv("APP_ENCRYPTION_KEY"), os.Getenv("LEADS_WEBHOOK_URL"))
+	if secret := strings.TrimSpace(os.Getenv("TURNSTILE_SECRET_KEY")); secret != "" {
+		leadsService.SetTurnstileVerifier(leads.NovoCloudflareTurnstileVerifier(secret))
+	}
 	leadsHandler := leads.NovoHandler(leadsService)
 
 	return &Application{
@@ -369,6 +372,9 @@ func Run() {
 	if err := cfg.ValidateRelease(); err != nil {
 		slog.Error("falha na validação de configuração em modo release", "err", err)
 		os.Exit(1)
+	}
+	if strings.EqualFold(strings.TrimSpace(cfg.GinMode), "release") && strings.TrimSpace(cfg.TurnstileSecretKey) == "" {
+		slog.Warn("TURNSTILE_SECRET_KEY não configurada em modo release; POST /public/leads rodará sem verificação Cloudflare Turnstile")
 	}
 
 	db, err := database.IniciarBanco(cfg.DatabaseURL, database.PoolConfig{

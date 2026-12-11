@@ -2923,6 +2923,10 @@ const docTemplate = `{
                 "origem": {
                     "type": "string"
                 },
+                "turnstile_token": {
+                    "description": "Cloudflare Turnstile",
+                    "type": "string"
+                },
                 "website": {
                     "description": "Honeypot anti-bot",
                     "type": "string"

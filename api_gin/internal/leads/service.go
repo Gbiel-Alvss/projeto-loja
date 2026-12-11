@@ -15,11 +15,12 @@ import (
 )
 
 type Service struct {
-	repo             *Repository
-	appEncryptionKey string
-	webhookURL       string
-	httpClient       *http.Client
-	agora            func() time.Time
+	repo              *Repository
+	appEncryptionKey  string
+	webhookURL        string
+	turnstileVerifier TurnstileVerifier
+	httpClient        *http.Client
+	agora             func() time.Time
 }
 
 func NovoService(repo *Repository, appEncryptionKey, webhookURL string) *Service {
@@ -30,6 +31,10 @@ func NovoService(repo *Repository, appEncryptionKey, webhookURL string) *Service
 		httpClient:       &http.Client{Timeout: 5 * time.Second},
 		agora:            func() time.Time { return time.Now().UTC() },
 	}
+}
+
+func (s *Service) SetTurnstileVerifier(v TurnstileVerifier) {
+	s.turnstileVerifier = v
 }
 
 func (s *Service) SetWebhookURL(url string) {
@@ -64,9 +69,20 @@ type ResultadoCapturaLead struct {
 }
 
 func (s *Service) CapturarLeadPublico(ctx context.Context, req CriarLeadRequest, clientIP string) (ResultadoCapturaLead, error) {
-	// Honeypot anti-bot: retorna sucesso silencioso sem gravar nem notificar.
+	// Honeypot anti-bot: retorna sucesso silencioso sem chamar Turnstile, gravar nem notificar.
 	if strings.TrimSpace(req.Website) != "" {
 		return ResultadoCapturaLead{Honeypot: true}, nil
+	}
+
+	// Cloudflare Turnstile (quando configurado): valida antes de qualquer operação de banco/webhook.
+	if s.turnstileVerifier != nil {
+		token := strings.TrimSpace(req.TurnstileToken)
+		if token == "" {
+			return ResultadoCapturaLead{}, ErrTurnstileObrigatorio
+		}
+		if err := s.turnstileVerifier.Verify(ctx, token, clientIP); err != nil {
+			return ResultadoCapturaLead{}, err
+		}
 	}
 
 	if err := ValidarCriarLeadRequest(req); err != nil {
